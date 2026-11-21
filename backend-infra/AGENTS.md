@@ -34,6 +34,15 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   - `infrastructure/`: las implementaciones con DynamoDB, Cognito y SES.
   - `handlers/`: las Lambdas. Arman las piezas y traducen HTTP, sin lógica de
     negocio.
+- **Los módulos no se importan entre sí.** Un módulo importa sólo su propio
+  código y `lib/src/shared/`, y `shared/` no importa ningún módulo. Si un
+  módulo necesita un ítem que escribe otro, lo declara y lo implementa él, con
+  sólo las claves y los atributos que usa: como repositorio en
+  `domain/repository/` si lo modela como entidad propia, o como puerto en
+  `application/ports/` si es una consulta puntual sobre una entidad ajena. El
+  contrato es la tabla: una prueba en
+  `test/<módulo>/contracts.test.ts`, que sí puede importar los dos módulos,
+  comprueba que lo que uno escribe es lo que el otro lee.
 - `test/`: pruebas de síntesis de CDK y de los casos de uso con dobles en
   memoria.
 

@@ -1,8 +1,8 @@
-import type { Membership } from "../../../clinics/domain/membership.entity";
-import type { User } from "../../../users/domain/user.entity";
+import type { Membership } from "../membership.entity";
+import type { SessionUser } from "../session-user.entity";
 
 export interface UserWithMemberships {
-  user: User;
+  user: SessionUser;
   memberships: Membership[];
 }
 

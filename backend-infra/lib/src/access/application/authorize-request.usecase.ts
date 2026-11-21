@@ -5,10 +5,13 @@ import {
   MEMBERSHIP_ROLES,
   type Membership,
   type MembershipRole,
-} from "../../clinics/domain/membership.entity";
-import type { IClinicRepository } from "../../clinics/domain/repository/clinic.repository";
-import { ONBOARDING_STEPS, type User } from "../../users/domain/user.entity";
+} from "../domain/membership.entity";
 import type { ISessionRepository } from "../domain/repository/session.repository";
+import {
+  ONBOARDING_STEPS,
+  type SessionUser,
+} from "../domain/session-user.entity";
+import type { IClinicOrganizations } from "./ports/clinic-organizations.port";
 
 const ROLE_RANK: Record<MembershipRole, number> = {
   ADMIN: 100,
@@ -57,7 +60,7 @@ export interface AuthorizeRequestInput {
 }
 
 export interface AuthorizedRequest {
-  user: User;
+  user: SessionUser;
   membership?: Membership;
   directMembership?: Membership;
 }
@@ -66,7 +69,10 @@ export type AuthorizeRequestResult =
   | ({ kind: "authorized" } & AuthorizedRequest)
   | { kind: "session-expired" }
   | { kind: "email-not-confirmed" }
-  | { kind: "wrong-onboarding-step"; onboardingStep: User["onboardingStep"] }
+  | {
+      kind: "wrong-onboarding-step";
+      onboardingStep: SessionUser["onboardingStep"];
+    }
   | { kind: "resource-not-found" }
   | { kind: "role-forbidden" };
 
@@ -75,7 +81,7 @@ export class AuthorizeRequestUseCase {
 
   constructor(
     private readonly sessions: ISessionRepository,
-    private readonly clinics: Pick<IClinicRepository, "findOrganizationId">,
+    private readonly clinics: IClinicOrganizations,
     policy: RoutePolicy,
   ) {
     this.policy = routePolicySchema.parse(policy);
@@ -117,7 +123,7 @@ export class AuthorizeRequestUseCase {
     return { kind: "authorized", user, membership, directMembership };
   }
 
-  private isInAllowedStep({ onboardingStep }: User): boolean {
+  private isInAllowedStep({ onboardingStep }: SessionUser): boolean {
     const allowed = this.policy.onboardingStep;
     return (
       allowed === ANY_ONBOARDING_STEP ||

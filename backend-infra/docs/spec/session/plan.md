@@ -24,38 +24,50 @@ archivos quedan como se mergearon.
 | Módulo | Qué tiene |
 |---|---|
 | `users` | El usuario y sus value objects (`email`, `password`, `person-name`, `phone`, `treatment` y `refresh-token`), el código y el token del registro, la constancia de términos, `legal-documents`, `IUserRepository` sin `findByCognitoSubWithMemberships`, Cognito, SES y las rutas de registro, inicio de sesión, renovación y cierre de sesión. |
-| `accounts` | `account.entity` (`Account` y `createAccount`), `subscription.entity`, `IAccountRepository` y su implementación, y el schema y los mappers de la cuenta y del plan. |
-| `clinics` | `organization.entity`, `clinic.entity` (`Clinic`, `OwnerClinic` y `createOwnerClinic`), `membership.entity`, `schedule.entity`, `weekly-schedule.vo`, `IClinicRepository` y su implementación, y el schema y los mappers de la organización, la sede, la membership y el horario. |
-| `access` | La policy (`application/authorize-request.usecase.ts` y `handlers/private-route.ts`); la lectura de la sesión (`ISessionRepository`, con `findByCognitoSubWithMemberships` y `UserWithMemberships`, y su implementación, `SessionRepository`, en `infrastructure/persistence/dynamodb/session.repository.ts`); `GET /api/me` (`get-me.usecase`, `me.http` y `me.handler`), y sus mensajes HTTP. |
+| `accounts` (cuando algo lo use; ver la parte 4) | `account.entity` (`Account` y `createAccount`), `subscription.entity`, `IAccountRepository` y su implementación, y el schema y los mappers de la cuenta y del plan. |
+| `clinics` (WIZ-77) | `organization.entity`, `clinic.entity` (`Clinic`, `OwnerClinic` y `createOwnerClinic`), `schedule.entity`, `weekly-schedule.vo`, `IClinicRepository` y su implementación, y el schema y los mappers de la organización, la sede y el horario. |
+| `access` | La policy (`application/authorize-request.usecase.ts` y `handlers/private-route.ts`); la lectura de la sesión (`ISessionRepository`, con `findByCognitoSubWithMemberships` y `UserWithMemberships`, y su implementación, `SessionRepository`, en `infrastructure/persistence/dynamodb/session.repository.ts`), con su propio `SessionUser` y la `Membership` que lee; el puerto `IClinicOrganizations` y su adaptador, `DynamoDBClinicOrganizations`; `GET /api/me` (`get-me.usecase`, `me.http` y `me.handler`), y sus mensajes HTTP. |
 | `onboarding` | Sólo orquesta: los casos de uso de las cuatro rutas del onboarding, `IOnboardingRepository` y su implementación, los handlers y sus mensajes HTTP. |
 | `shared/persistence/dynamodb/` | `client.ts` (`getClient`), `lost-race.ts` (`isLostRace`) y `conditions.ts` (`ONLY_IF_NEW`). |
 
 El nombre, el celular y el tratamiento, el plan, la organización, la sede, el
 horario y el módulo `onboarding` llegan con WIZ-77
-([../onboarding/plan.md](../onboarding/plan.md)).
+([../onboarding/spec.md](../onboarding/spec.md); su plan vive en las ramas de
+WIZ-77).
 
-- **Cada ítem es de un módulo,** que tiene su entidad, su schema, su mapper y su
-  repositorio. Una transacción de otro módulo lo escribe con ese mapper y esas
-  claves, sin copiarlos: la confirmación (`users`) escribe la cuenta, y el
-  onboarding, la sede y las memberships.
-- **Las dependencias van en un solo sentido, sin ciclos:**
-  - `users` → `accounts`: la confirmación crea la cuenta con `createAccount` y
-    la escribe con su mapper;
-  - `clinics` → `users`, sólo la clave `USER#` (`pk()`): la membership y el
-    horario viven en la partición del usuario;
-  - `clinics` → `accounts`, sólo la clave `ACCOUNT#` (`accountPk()`): la
-    organización y la sede la usan en sus índices;
-  - `access` → `users`, `accounts` y `clinics`: lee el usuario, sus
-    memberships, la sede y la cuenta;
-  - `onboarding` → `users`, `accounts`, `clinics` y `access`. Nadie depende de
-    `onboarding`;
-  - `shared/` no importa ningún módulo.
-- **La policy va en `access` y no en `users`:** lee las memberships y la sede,
-  que son de `clinics`, y `clinics` ya depende de `users`. En `users` sería un
-  ciclo. Por lo mismo, la lectura de la sesión sale de `UserRepository`: arma
-  las memberships.
-- **`GET /api/me` va en `access` y no en `users`:** usa la policy, y la policy
-  lee `users`. En `users` sería un ciclo.
+- **Los módulos no se importan entre sí** (decidido por el humano el 21 de
+  noviembre de 2026). Un módulo importa sólo su propio código y `shared/`, y
+  `shared/` no importa ningún módulo. Lo que un módulo necesita de otro, lo
+  declara él y lo implementa él mismo: en `domain/repository/` si lo modela
+  como entidad propia (el `SessionUser` y la `Membership` de `access`), o como
+  puerto en `application/ports/` si es una consulta puntual sobre una entidad
+  ajena (la organización de una sede).
+- **El contrato entre módulos es la tabla, no el código.** Cada módulo declara
+  sólo las claves y los atributos que lee o escribe de un ítem ajeno. Si dos
+  módulos necesitan la misma lista (los pasos del onboarding, por ejemplo),
+  cada uno tiene su copia, y una prueba en `test/<módulo>/contracts.test.ts`,
+  que sí puede importar los dos, falla si se separan. Las pruebas son lo único
+  que ve los dos lados.
+- **`access` lee lo suyo:** el usuario de la sesión (`SessionUser`), sus
+  memberships y la organización de una sede, con sus propios esquemas de
+  lectura. La membership es de `access` porque hoy sólo la policy la lee.
+- **La policy va en `access` y no en `users`:** decide quién puede hacer qué
+  y dónde, y eso no es el usuario. Por lo mismo, la lectura de la sesión sale de
+  `UserRepository`.
+- **`GET /api/me` va en `access`:** es la sesión que la policy ya leyó.
+- **Pendiente con la regla, antes de la parte 4 y de WIZ-77:**
+  - cuando otro módulo tenga su primera ruta privada, no puede importar
+    `access/handlers/private-route`. Se decide entonces si la policy pasa a
+    `shared/`, que hoy puede, porque `access` ya no importa ningún módulo;
+  - el plan de WIZ-77 decide en un solo lugar qué módulo escribe la sede, las
+    memberships y el horario (`clinics` u `onboarding`), y lo declara con su
+    propio esquema de escritura. Hoy ese plan dice que `onboarding` importa
+    `users`, `accounts`, `clinics` y `access`, y hay que corregirlo. Las ramas
+    `wiz-77-*` todavía tienen la membership y `clinic.schema.ts` en `clinics`;
+  - WIZ-77 agrega a `test/access/contracts.test.ts` la sede y la membership:
+    que `access` lee la sede y la membership con las claves y los atributos con
+    que las escribe su módulo. Hasta entonces nadie escribe esos ítems, y lo que
+    `access` lee de ellos sólo lo fija este plan.
 - **Las Lambdas** (parte 4): `usersFunction(id, handlerName, …)` de
   `lib/backend-stack.ts` pasa a una fábrica que recibe el módulo, y la entrada es
   `lib/src/<módulo>/handlers/<nombre>.handler.ts`. Las Lambdas de hoy pasan
@@ -69,12 +81,19 @@ horario y el módulo `onboarding` llegan con WIZ-77
 primero que lo necesita:
 - **Parte 3:** crea `access` con la policy y la lectura de la sesión, que sale
   de `UserRepository`; mueve la membership (`membership.entity`,
-  `membership.schema.ts` y `membership.mappers.ts`) de `users` a `clinics` y
-  crea ahí `IClinicRepository`; y mueve los dobles a `test/fakes.ts`.
-- **Parte 4:** `GET /api/me` en `access`; mueve la cuenta (`account.entity`,
-  `account.schema.ts` y `account.mappers.ts`) de `users` a `accounts` y crea
-  ahí `IAccountRepository`; mueve `client.ts`, `lost-race.ts` y `ONLY_IF_NEW` a
-  `shared/persistence/dynamodb/`; y la fábrica de Lambdas recibe el módulo.
+  `membership.schema.ts` y `membership.mappers.ts`) de `users` a `access`;
+  crea ahí el puerto `IClinicOrganizations` y su adaptador; mueve
+  `SESSION_EXPIRED` a `shared/messages.ts`, porque lo responden `users` y
+  `access`; y mueve los dobles a `test/fakes.ts`.
+- **Parte 4:** `GET /api/me` en `access`, que lee la cuenta con su propio
+  puerto, `IAccounts`, y su adaptador; mueve `client.ts`, `lost-race.ts` y
+  `ONLY_IF_NEW` a `shared/persistence/dynamodb/`; y la fábrica de Lambdas
+  recibe el módulo. **La cuenta se queda en `users`** (`account.entity`,
+  `account.schema.ts` y `account.mappers.ts`): la escribe la confirmación, que
+  es lo único que la escribe, y `access` sólo la lee. Moverla a `accounts`
+  dejaría ese módulo sin nadie que lo use, y `users` tendría que copiar su
+  esquema de escritura. `accounts` nace cuando algo de su dominio se use, como
+  el plan de WIZ-77. Se confirma con el humano antes de la parte 4.
 
 ## Partes
 
@@ -86,8 +105,8 @@ tamaños son de código de producción, sin pruebas ni docs.
 |---|---|---|---|
 | 1 | Este plan y **la cuenta al registrarse**: el ítem `ACCOUNT#<id>`, el usuario con `AccountId` y `OnboardingStep = PERSONAL_DATA` y sin `OnboardingCompleted`, los dos en la transacción de la confirmación, y el permiso sobre `ACCOUNT#*`. | Las pruebas de la confirmación y de DynamoDB, y una cuenta creada en staging. | ~100 líneas |
 | 2 | **Leer al usuario de la sesión**: del `sub` al id por `GSI2`, y el usuario y sus memberships en una sola lectura consistente de su partición. La entidad `Membership` y sus mappers de lectura. Ninguna Lambda lo usa todavía. | Las pruebas de DynamoDB. | ~140 líneas |
-| 3 | **La policy**: lo que declara una ruta (`RoutePolicy`), el caso de uso que la evalúa en el orden de la spec, el envoltorio de las rutas privadas, que lee el `sub` de los claims y traduce cada resultado a 401, 403, 404 o 500, y la herencia del rol de la organización en sus sedes, con la lectura de la sede. Ninguna ruta la usa todavía. Crea el módulo `access`, con la policy y la lectura de la sesión, y mueve la membership a `clinics` (ver «Módulos»). | Las pruebas de la policy con rutas de prueba. | ~300 líneas |
-| 4 | **El autorizador y `GET /api/me`**: el autorizador de Cognito, la respuesta 401 del gateway, `addPrivateRoute`, la lectura de la cuenta, el caso de uso y el handler de `/api/me`, su Lambda, su ruta y sus permisos. Mueve la cuenta a `accounts` y lo compartido de DynamoDB a `shared/`, y la fábrica de Lambdas recibe el módulo (ver «Módulos»). | Las pruebas de síntesis y de `/api/me`, y los pedidos a staging de «Verificación». | ~235 líneas |
+| 3 | **La policy**: lo que declara una ruta (`RoutePolicy`), el caso de uso que la evalúa en el orden de la spec, el envoltorio de las rutas privadas, que lee el `sub` de los claims y traduce cada resultado a 401, 403, 404 o 500, y la herencia del rol de la organización en sus sedes, con la lectura de la sede. Ninguna ruta la usa todavía. Crea el módulo `access`, con la policy, la lectura de la sesión, la membership y la lectura de la sede, sin importar ningún otro módulo (ver «Módulos»). | Las pruebas de la policy con rutas de prueba. | ~300 líneas |
+| 4 | **El autorizador y `GET /api/me`**: el autorizador de Cognito, la respuesta 401 del gateway, `addPrivateRoute`, la lectura de la cuenta, el caso de uso y el handler de `/api/me`, su Lambda, su ruta y sus permisos. Mueve lo compartido de DynamoDB a `shared/`, y la fábrica de Lambdas recibe el módulo (ver «Módulos»). | Las pruebas de síntesis y de `/api/me`, y los pedidos a staging de «Verificación». | ~235 líneas |
 
 - **El autorizador va con `/api/me`, no solo.** CDK no sintetiza un
   autorizador que ningún método usa («Authorizer … must be attached to a
@@ -129,8 +148,7 @@ Pruebas: `test/users/fakes.ts`, `test/users/confirm-sign-up.test.ts`,
 
 Docs: `backend-infra/docs/spec/session/plan.md`.
 
-La parte 4 mueve la cuenta (`account.entity`, `account.schema.ts` y
-`account.mappers.ts`) a `accounts` (ver «Módulos»).
+La cuenta se queda en `users`, que es quien la escribe (ver «Módulos»).
 
 ### Archivos de la parte 2
 
@@ -151,7 +169,7 @@ Producción:
 
 Pruebas: `test/users/dynamodb.test.ts` y `test/users/fakes.ts`.
 
-La parte 3 mueve la membership a `clinics`, `UserWithMemberships` y
+La parte 3 mueve la membership, `UserWithMemberships` y
 `findByCognitoSubWithMemberships` a `access`, y sus pruebas de DynamoDB a
 `test/access/dynamodb.test.ts` (ver «Módulos»).
 
@@ -163,32 +181,42 @@ Producción:
 - `lib/src/access/application/authorize-request.usecase.ts` (nuevo).
 - `lib/src/access/handlers/private-route.ts` (nuevo).
 - `lib/src/access/handlers/http-messages.ts` (nuevo): los mensajes de la
-  policy. `SESSION_EXPIRED` sigue en `lib/src/users/handlers/http-messages.ts`,
-  porque también lo responde la renovación de la sesión.
+  policy.
+- `lib/src/shared/messages.ts`: `SESSION_EXPIRED`, que sale de
+  `lib/src/users/handlers/http-messages.ts` porque lo responden la renovación
+  de la sesión y la policy.
 - `lib/src/access/domain/repository/session.repository.ts` (nuevo):
   `ISessionRepository` y `UserWithMemberships`.
+- `lib/src/access/domain/session-user.entity.ts` (nuevo): `SessionUser` y la
+  copia de `ONBOARDING_STEPS`.
 - `lib/src/access/infrastructure/persistence/dynamodb/session.repository.ts`
   (nuevo): `SessionRepository.findByCognitoSubWithMemberships`, con las dos
   consultas de la parte 2: la de `GSI2` y la de la partición, página por
   página.
+- `lib/src/access/infrastructure/persistence/dynamodb/session-user.schema.ts`
+  y `session-user.mappers.ts` (nuevos): las claves y los atributos que la
+  sesión lee del ítem `USER#`.
 - `lib/src/users/domain/repository/user.repository.ts` y
   `lib/src/users/infrastructure/persistence/dynamodb/user.repository.ts`:
   pierden `UserWithMemberships` y `findByCognitoSubWithMemberships`, que pasan
   a `access`.
-- `lib/src/clinics/domain/membership.entity.ts`, y
-  `lib/src/clinics/infrastructure/persistence/dynamodb/membership.schema.ts` y
+- `lib/src/access/domain/membership.entity.ts`, y
+  `lib/src/access/infrastructure/persistence/dynamodb/membership.schema.ts` y
   `membership.mappers.ts`: se mueven de `users`, sin cambios.
-- `lib/src/clinics/domain/repository/clinic.repository.ts` (nuevo):
-  `IClinicRepository`.
-- `lib/src/clinics/infrastructure/persistence/dynamodb/clinic.schema.ts` y
-  `clinic.repository.ts` (nuevos): la lectura de la sede.
+- `lib/src/access/application/ports/clinic-organizations.port.ts` (nuevo):
+  `IClinicOrganizations`.
+- `lib/src/access/infrastructure/persistence/dynamodb/clinic-organizations.ts`
+  (nuevo): `DynamoDBClinicOrganizations`, la lectura de la sede, con sólo
+  `ItemType` y `OrganizationId`.
 
 Pruebas: `test/fakes.ts` (se mueve de `test/users/fakes.ts`, con
 `capturingClient` de `test/users/dynamodb.test.ts`),
 `test/access/private-route.test.ts` (nuevo), `test/access/dynamodb.test.ts`
 (nuevo, con las pruebas de la lectura de la sesión, que salen de
-`test/users/dynamodb.test.ts`), `test/clinics/dynamodb.test.ts` (nuevo, la
-lectura de la sede) y las importaciones de los dobles en `test/users/`.
+`test/users/dynamodb.test.ts`), `test/access/clinic-organizations.test.ts`
+(nuevo, la lectura de la sede), `test/access/contracts.test.ts` (nuevo: los
+pasos del onboarding y el ítem del usuario, de `users` a `access`) y las
+importaciones de los dobles en `test/users/`.
 
 ### Archivos de la parte 4
 
@@ -198,26 +226,25 @@ Producción:
 - `lib/backend-stack.ts`: `Authentication` se crea antes que `ApiGateway`, la
   fábrica de Lambdas recibe el módulo, y la Lambda `MeFunction`, del módulo
   `access`, sus permisos y su ruta.
-- `lib/src/accounts/domain/account.entity.ts`, y
-  `lib/src/accounts/infrastructure/persistence/dynamodb/account.schema.ts` y
-  `account.mappers.ts`: se mueven de `users`, con la lectura en
-  `account.schema.ts` y `account.mappers.ts`.
-- `lib/src/accounts/domain/repository/account.repository.ts` (nuevo).
-- `lib/src/accounts/infrastructure/persistence/dynamodb/account.repository.ts`
-  (nuevo).
+- `lib/src/access/application/ports/accounts.port.ts` (nuevo): `IAccounts`,
+  con `findById(accountId)`.
+- `lib/src/access/infrastructure/persistence/dynamodb/accounts.ts` (nuevo):
+  `DynamoDBAccounts`, que lee del ítem `ACCOUNT#` sólo lo que responde
+  `/api/me`.
 - `lib/src/shared/persistence/dynamodb/client.ts` y `lost-race.ts`: se mueven de
   `lib/src/users/infrastructure/persistence/dynamodb/`, sin cambios. En la misma
   carpeta, `ONLY_IF_NEW`, que hoy es una constante privada de
   `lib/src/users/infrastructure/persistence/dynamodb/user.repository.ts`.
-- `lib/src/users/`: `confirm-sign-up.usecase.ts` y los dos
-  `user.repository.ts` importan la cuenta de `accounts`, y los adaptadores y
-  handlers que usan `getClient`, `isLostRace` u `ONLY_IF_NEW`, de `shared`.
+- `lib/src/users/`: los adaptadores y handlers que usan `getClient`,
+  `isLostRace` u `ONLY_IF_NEW` los importan de `shared`.
 - `lib/src/access/application/get-me.usecase.ts` (nuevo).
 - `lib/src/access/handlers/me.http.ts` y `me.handler.ts` (nuevos).
 
-Pruebas: `test/access/me.test.ts` (nuevo), `test/accounts/dynamodb.test.ts`
-(nuevo, la lectura de la cuenta), `test/fakes.ts`, `test/api-gateway.test.ts`,
-`test/backend-stack.test.ts` y las importaciones que cambian en `test/users/`.
+Pruebas: `test/access/me.test.ts` (nuevo), `test/access/dynamodb.test.ts` (la
+lectura de la cuenta), `test/access/contracts.test.ts` (`access` lee la cuenta
+con las claves y los atributos con que `users` la escribe), `test/fakes.ts`,
+`test/api-gateway.test.ts`, `test/backend-stack.test.ts` y las importaciones
+que cambian en `test/users/`.
 
 ## Decisiones
 
@@ -280,11 +307,12 @@ otro:
   no decidir con memberships incompletas. Con los ítems de hoy, una página
   alcanza.
 - **Cada ítem se tipa con el schema de su ítem y se revisa `ItemType`,** como
-  pide `AGENTS.md`. Los mappers reciben un `Pick` de `UsersDynamoDBSchema` o de
-  `MembershipDynamoDBSchema` con los atributos que proyecta la lectura, nunca
+  pide `AGENTS.md`. Los mappers reciben el esquema de lectura de su ítem
+  (desde la parte 3, `SessionUserDynamoDBSchema` y `MembershipDynamoDBSchema`
+  de `access`; en la parte 2 era un `Pick` de `UsersDynamoDBSchema`), nunca
   `unknown`. Lo leído no se valida con Zod: los ítems los escriben sólo
-  nuestras Lambdas, con esos mismos tipos (decidido por el humano el 14 de
-  noviembre de 2026).
+  nuestras Lambdas, y `test/access/contracts.test.ts` comprueba que escritura y
+  lectura coinciden (decidido por el humano el 14 de noviembre de 2026).
 - **`isConfirmed` no cambia.** Lo sigue usando el inicio de sesión.
 
 ### La policy (parte 3)
@@ -299,9 +327,9 @@ otro:
 - `domain/repository/session.repository.ts` e
   `infrastructure/persistence/dynamodb/session.repository.ts`: la lectura de la
   sesión de la parte 2, que sale de `UserRepository`.
-- No va en `shared/`, que no importa ningún módulo, ni en `users`, que
-  dependería de `clinics` por las memberships y la sede. Cada módulo con rutas
-  privadas importa `access/handlers/private-route`.
+- No va en `users`: decide quién puede hacer qué y dónde, y eso no es del
+  usuario. Cómo la usan las rutas privadas de otros módulos sin importar
+  `access` se decide antes de la primera (ver «Módulos»).
 
 **Qué declara una ruta.** `RoutePolicy` es la entrada de `routePolicySchema`, un
 `z.strictObject`:
@@ -460,9 +488,8 @@ contraseña incorrectos.». `EXPIRED_TOKEN` es de las firmas de AWS y no aplica.
 Nace una dependencia de la capa de CDK (`lib/*.ts`) hacia `lib/src`:
 `SESSION_EXPIRED`, `RoutePolicy`, `requiresMembership`, `ROUTE_POLICY_VARIABLE`
 y `ANY_ONBOARDING_STEP`. La síntesis carga esos módulos, así que
-`access/application/authorize-request.usecase.ts` y
-`users/handlers/http-messages.ts` (el de `SESSION_EXPIRED`) no importan el AWS
-SDK, directa ni transitivamente.
+`access/application/authorize-request.usecase.ts` y `shared/messages.ts` (el
+de `SESSION_EXPIRED`) no importan el AWS SDK, directa ni transitivamente.
 
 ### Toda ruta privada declara su policy (parte 4)
 
@@ -543,25 +570,27 @@ llama a `getMe.execute(user)` y responde `noStoreJsonResponse` con el cuerpo de
 arriba.
 
 **`access/handlers/me.handler.ts`** lee `TABLE_NAME` y arma a nivel de módulo
-`AuthorizeRequestUseCase` con `SessionRepository`, `ClinicRepository` y
-`readRoutePolicy()`, y `GetMeUseCase` con `AccountRepository`, de `accounts`.
+`AuthorizeRequestUseCase` con `SessionRepository`,
+`DynamoDBClinicOrganizations` y `readRoutePolicy()`, y `GetMeUseCase` con el
+adaptador de `access` que lee la cuenta.
 
 ## Puertos y adaptadores
 
-Cada contrato vive en `domain/repository/` de su módulo. Las rutas son desde
+Cada contrato vive en `domain/repository/` de su módulo si lee o escribe una
+entidad que el módulo modela, aunque el ítem lo escriba otro (el `SessionUser`
+de `access`), o en `application/ports/` si es una consulta puntual sobre una
+entidad ajena (la organización de una sede, la cuenta). Las rutas son desde
 `lib/src/`.
 
 | Contrato | Cambio | Implementación |
 |---|---|---|
 | `IUserRepository` (`users`) | Parte 1: `createConfirmed(user: User, account: Account, verification, termsAcceptance?)`. Parte 2: `findByCognitoSubWithMemberships(cognitoSub): Promise<UserWithMemberships \| undefined>`, con `UserWithMemberships = { user: User; memberships: Membership[] }`. Parte 3: lo pierde, y pasa a `ISessionRepository`. | `users/infrastructure/persistence/dynamodb/user.repository.ts` |
 | `ISessionRepository` (`access`, nuevo, parte 3) | `findByCognitoSubWithMemberships(cognitoSub): Promise<UserWithMemberships \| undefined>` y `UserWithMemberships`, que salen de `IUserRepository` sin cambios. | `access/infrastructure/persistence/dynamodb/session.repository.ts` (`SessionRepository`) |
-| `IAccountRepository` (`accounts`, nuevo, parte 4) | `findById(accountId): Promise<Account \| undefined>` | `accounts/infrastructure/persistence/dynamodb/account.repository.ts` |
-| `IClinicRepository` (`clinics`, nuevo, parte 3) | `findOrganizationId(clinicId): Promise<ULID \| undefined>` | `clinics/infrastructure/persistence/dynamodb/clinic.repository.ts` |
+| `IAccounts` (puerto de `access`, nuevo, parte 4) | `findById(accountId)`, con sólo lo que responde `/api/me` | `access/infrastructure/persistence/dynamodb/accounts.ts` (`DynamoDBAccounts`) |
+| `IClinicOrganizations` (puerto de `access`, nuevo, parte 3) | `findOrganizationId(clinicId): Promise<ULID \| undefined>` | `access/infrastructure/persistence/dynamodb/clinic-organizations.ts` (`DynamoDBClinicOrganizations`) |
 
 Cada caso de uso recibe sólo lo que usa: `AuthorizeRequestUseCase`,
-`Pick<ISessionRepository, "findByCognitoSubWithMemberships">` y
-`Pick<IClinicRepository, "findOrganizationId">`; `GetMeUseCase`,
-`Pick<IAccountRepository, "findById">`.
+`ISessionRepository` e `IClinicOrganizations`; `GetMeUseCase`, `IAccounts`.
 
 ## Ítems de DynamoDB
 
@@ -663,7 +692,8 @@ infraestructura con síntesis de CDK.
   `ISessionRepository`, sobre el mismo almacén.
 - `privateEvent({ sub, resourceId, … })`: un evento con los claims del
   autorizador (parte 3).
-- `InMemoryAccounts` implementa `IAccountRepository` (parte 4).
+- `InMemoryClinicOrganizations` implementa `IClinicOrganizations` (parte 3).
+- `InMemoryAccounts` implementa `IAccounts` (parte 4).
 
 **Otras pruebas, además de los criterios**
 - Parte 1: `ConfirmSignUpFunction` sólo puede escribir `USER#*` y

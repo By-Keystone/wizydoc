@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type {
-  DynamoDBDocumentClient,
-  QueryCommandInput,
-} from "@aws-sdk/lib-dynamodb";
+import type { QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { SessionRepository } from "../../lib/src/access/infrastructure/persistence/dynamodb/session.repository";
-import { COGNITO_SUB } from "../fakes";
+import { COGNITO_SUB, sequenceClient } from "../fakes";
 
 const USER_ID = "01M6MSQWFCK15Q3X04AQEQ0S8Q";
 const ACCOUNT_ID = "01M6MSQWFCK15Q3X04AQEQ0S9R";
@@ -30,19 +27,8 @@ const membershipItem = {
 
 const TABLE_NAME = "MainTable";
 
-const sessionClient = (...responses: unknown[]) => {
-  const inputs: unknown[] = [];
-  const client = {
-    send: async (command: { input: unknown }) => {
-      inputs.push(command.input);
-      return responses.shift();
-    },
-  } as unknown as DynamoDBDocumentClient;
-  return { client, inputs };
-};
-
 const findSession = (...responses: unknown[]) => {
-  const { client, inputs } = sessionClient(...responses);
+  const { client, inputs } = sequenceClient(...responses);
   const found = new SessionRepository(
     client,
     TABLE_NAME,

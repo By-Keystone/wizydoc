@@ -7,6 +7,7 @@ import {
   messageResponse,
   type PrivateApiGatewayEvent,
 } from "../../shared/http/api-gateway";
+import { SESSION_EXPIRED } from "../../shared/messages";
 import {
   type AuthorizedRequest,
   type AuthorizeRequestUseCase,
@@ -15,7 +16,6 @@ import {
   type RoutePolicy,
   routePolicySchema,
 } from "../application/authorize-request.usecase";
-import { SESSION_EXPIRED } from "../../users/handlers/http-messages";
 import {
   EMAIL_NOT_CONFIRMED,
   ONBOARDING_INCOMPLETE,

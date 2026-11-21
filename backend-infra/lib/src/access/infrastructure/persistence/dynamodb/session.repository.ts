@@ -3,22 +3,22 @@ import {
   QueryCommand,
   type QueryCommandOutput,
 } from "@aws-sdk/lib-dynamodb";
-import { fromDynamoToMembership } from "../../../../clinics/infrastructure/persistence/dynamodb/membership.mappers";
-import {
-  MEMBERSHIP_ITEM_TYPE,
-  type MembershipDynamoDBSchema,
-} from "../../../../clinics/infrastructure/persistence/dynamodb/membership.schema";
-import { fromDynamoToDomain } from "../../../../users/infrastructure/persistence/dynamodb/user.mappers";
-import {
-  gsi2pk,
-  pk,
-  USER_ITEM_TYPE,
-  type UsersDynamoDBSchema,
-} from "../../../../users/infrastructure/persistence/dynamodb/user.schema";
 import type {
   ISessionRepository,
   UserWithMemberships,
 } from "../../../domain/repository/session.repository";
+import { fromDynamoToMembership } from "./membership.mappers";
+import {
+  MEMBERSHIP_ITEM_TYPE,
+  type MembershipDynamoDBSchema,
+} from "./membership.schema";
+import { fromDynamoToSessionUser } from "./session-user.mappers";
+import {
+  cognitoGsi2pk,
+  type SessionUserDynamoDBSchema,
+  USER_ITEM_TYPE,
+  userPk,
+} from "./session-user.schema";
 
 const PARTITION_READ_ATTRIBUTES = [
   "ItemType",
@@ -34,16 +34,7 @@ const PARTITION_READ_ATTRIBUTES = [
 ];
 
 type SessionPartitionItem =
-  | Pick<
-      UsersDynamoDBSchema,
-      | "ItemType"
-      | "Id"
-      | "Email"
-      | "Confirmed"
-      | "AccountId"
-      | "OnboardingStep"
-      | "CognitoSub"
-    >
+  | SessionUserDynamoDBSchema
   | Pick<
       MembershipDynamoDBSchema,
       "ItemType" | "ResourceId" | "ResourceType" | "AccountId" | "Role"
@@ -73,7 +64,7 @@ export class SessionRepository implements ISessionRepository {
             (name) => `#${name}`,
           ).join(", "),
           ExpressionAttributeValues: {
-            ":pk": pk(userId),
+            ":pk": userPk(userId),
             ":user": USER_ITEM_TYPE,
             ":membership": MEMBERSHIP_ITEM_TYPE,
           },
@@ -93,7 +84,7 @@ export class SessionRepository implements ISessionRepository {
     if (!userItem || userItem.CognitoSub !== cognitoSub) return undefined;
 
     return {
-      user: fromDynamoToDomain(userItem),
+      user: fromDynamoToSessionUser(userItem),
       memberships: partition
         .filter((item) => item.ItemType === MEMBERSHIP_ITEM_TYPE)
         .map(fromDynamoToMembership),
@@ -109,7 +100,7 @@ export class SessionRepository implements ISessionRepository {
         IndexName: "GSI2",
         KeyConditionExpression: "#GSI2PK = :gsi2pk",
         ProjectionExpression: "#ItemType, #Id",
-        ExpressionAttributeValues: { ":gsi2pk": gsi2pk(cognitoSub) },
+        ExpressionAttributeValues: { ":gsi2pk": cognitoGsi2pk(cognitoSub) },
         ExpressionAttributeNames: {
           "#GSI2PK": "GSI2PK",
           "#ItemType": "ItemType",
@@ -120,7 +111,7 @@ export class SessionRepository implements ISessionRepository {
     );
 
     const [indexItem] = (Items ?? []) as Pick<
-      UsersDynamoDBSchema,
+      SessionUserDynamoDBSchema,
       "ItemType" | "Id"
     >[];
     return indexItem?.ItemType === USER_ITEM_TYPE ? indexItem.Id : undefined;

@@ -6,14 +6,14 @@ import {
   ROUTE_POLICY_VARIABLE,
   type RoutePolicy,
 } from "../../lib/src/access/application/authorize-request.usecase";
-import type { Membership } from "../../lib/src/clinics/domain/membership.entity";
+import type { Membership } from "../../lib/src/access/domain/membership.entity";
 import {
   EMAIL_NOT_CONFIRMED,
   ONBOARDING_INCOMPLETE,
   RESOURCE_NOT_FOUND,
   ROLE_FORBIDDEN,
 } from "../../lib/src/access/handlers/http-messages";
-import { SESSION_EXPIRED } from "../../lib/src/users/handlers/http-messages";
+import { SESSION_EXPIRED } from "../../lib/src/shared/messages";
 import {
   handlePrivateRoute,
   readRoutePolicy,
@@ -21,7 +21,7 @@ import {
 import {
   buildUser,
   COGNITO_SUB,
-  InMemoryClinics,
+  InMemoryClinicOrganizations,
   InMemoryUsers,
   privateEvent,
 } from "../fakes";
@@ -64,7 +64,7 @@ const route = ({
 } = {}) => {
   const users = new InMemoryUsers([user]);
   users.memberships.set(user.id, memberships);
-  const clinics = new InMemoryClinics();
+  const clinics = new InMemoryClinicOrganizations();
   clinics.organizationIds.set(CLINIC_ID, ORGANIZATION_ID);
   const authorizeRequest = new AuthorizeRequestUseCase(users, clinics, policy);
   const authorized: unknown[] = [];

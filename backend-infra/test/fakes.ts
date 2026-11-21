@@ -30,8 +30,8 @@ import type {
   ISessionRepository,
   UserWithMemberships,
 } from "../lib/src/access/domain/repository/session.repository";
-import type { Membership } from "../lib/src/clinics/domain/membership.entity";
-import type { IClinicRepository } from "../lib/src/clinics/domain/repository/clinic.repository";
+import type { Membership } from "../lib/src/access/domain/membership.entity";
+import type { IClinicOrganizations } from "../lib/src/access/application/ports/clinic-organizations.port";
 import type { IUserRepository } from "../lib/src/users/domain/repository/user.repository";
 import type { TermsAcceptance } from "../lib/src/users/domain/terms-acceptance.entity";
 import type { User } from "../lib/src/users/domain/user.entity";
@@ -144,7 +144,7 @@ export class InMemoryUsers implements IUserRepository, ISessionRepository {
   }
 }
 
-export class InMemoryClinics implements IClinicRepository {
+export class InMemoryClinicOrganizations implements IClinicOrganizations {
   readonly organizationIds = new Map<string, string>();
   reads = 0;
 
@@ -483,6 +483,17 @@ export const capturingClient = ({
       inputs.push(command.input);
       if (failure) throw failure;
       return response;
+    },
+  } as unknown as DynamoDBDocumentClient;
+  return { client, inputs };
+};
+
+export const sequenceClient = (...responses: unknown[]) => {
+  const inputs: unknown[] = [];
+  const client = {
+    send: async (command: { input: unknown }) => {
+      inputs.push(command.input);
+      return responses.shift();
     },
   } as unknown as DynamoDBDocumentClient;
   return { client, inputs };

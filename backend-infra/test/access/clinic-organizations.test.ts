@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ClinicRepository } from "../../lib/src/clinics/infrastructure/persistence/dynamodb/clinic.repository";
+import { DynamoDBClinicOrganizations } from "../../lib/src/access/infrastructure/persistence/dynamodb/clinic-organizations";
 import { capturingClient } from "../fakes";
 
 const CLINIC_ID = "01M6MSQWFCK15Q3X04AQEQ0SAS";
@@ -19,21 +19,24 @@ test("la sede se lee por su clave con lectura consistente y sólo si es una sede
   const missing = capturingClient();
 
   assert.equal(
-    await new ClinicRepository(found.client, TABLE_NAME).findOrganizationId(
-      CLINIC_ID,
-    ),
+    await new DynamoDBClinicOrganizations(
+      found.client,
+      TABLE_NAME,
+    ).findOrganizationId(CLINIC_ID),
     organizationId,
   );
   assert.equal(
-    await new ClinicRepository(otherType.client, TABLE_NAME).findOrganizationId(
-      CLINIC_ID,
-    ),
+    await new DynamoDBClinicOrganizations(
+      otherType.client,
+      TABLE_NAME,
+    ).findOrganizationId(CLINIC_ID),
     undefined,
   );
   assert.equal(
-    await new ClinicRepository(missing.client, TABLE_NAME).findOrganizationId(
-      CLINIC_ID,
-    ),
+    await new DynamoDBClinicOrganizations(
+      missing.client,
+      TABLE_NAME,
+    ).findOrganizationId(CLINIC_ID),
     undefined,
   );
   assert.deepEqual(found.inputs, [

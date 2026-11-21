@@ -7,12 +7,12 @@ import {
   noStoreJsonResponse,
   parseJsonBody,
 } from "../../shared/http/api-gateway";
-import { INVALID_REQUEST } from "../../shared/messages";
+import { INVALID_REQUEST, SESSION_EXPIRED } from "../../shared/messages";
 import {
   type RefreshSessionUseCase,
   refreshSessionInputSchema,
 } from "../application/refresh-session.usecase";
-import { SESSION_EXPIRED, SESSION_REFRESH_FAILED } from "./http-messages";
+import { SESSION_REFRESH_FAILED } from "./http-messages";
 
 export interface RefreshSessionHttpDependencies {
   refreshSession: Pick<RefreshSessionUseCase, "execute">;

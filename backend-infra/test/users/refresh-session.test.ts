@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { INVALID_REQUEST } from "../../lib/src/shared/messages";
+import {
+  INVALID_REQUEST,
+  SESSION_EXPIRED,
+} from "../../lib/src/shared/messages";
 import { RefreshSessionUseCase } from "../../lib/src/users/application/refresh-session.usecase";
 import { emailSchema } from "../../lib/src/users/domain/value-objects/email.vo";
-import {
-  SESSION_EXPIRED,
-  SESSION_REFRESH_FAILED,
-} from "../../lib/src/users/handlers/http-messages";
+import { SESSION_REFRESH_FAILED } from "../../lib/src/users/handlers/http-messages";
 import { handleRefreshSession } from "../../lib/src/users/handlers/refresh-session.http";
 import { InMemoryCognitoSessions } from "../fakes";
 

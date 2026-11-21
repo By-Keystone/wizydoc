@@ -1,14 +1,17 @@
 import { type DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
-import type { IClinicRepository } from "../../../domain/repository/clinic.repository";
-import {
-  CLINIC_ITEM_TYPE,
-  type ClinicDynamoDBSchema,
-  clinicPk,
-  clinicSk,
-} from "./clinic.schema";
+import type { IClinicOrganizations } from "../../../application/ports/clinic-organizations.port";
 
-export class ClinicRepository implements IClinicRepository {
+// Sólo lo que la policy lee del ítem de la sede. El ítem completo lo declara el
+// módulo que lo escribe; el contrato entre los dos es la clave de la tabla.
+const CLINIC_ITEM_TYPE = "CLINIC";
+
+interface ClinicOrganizationItem {
+  ItemType: string;
+  OrganizationId: ULID;
+}
+
+export class DynamoDBClinicOrganizations implements IClinicOrganizations {
   constructor(
     private readonly client: DynamoDBDocumentClient,
     private readonly tableName: string,
@@ -18,7 +21,7 @@ export class ClinicRepository implements IClinicRepository {
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.tableName,
-        Key: { PK: clinicPk(clinicId), SK: clinicSk() },
+        Key: { PK: `CLINIC#${clinicId}`, SK: "!" },
         ProjectionExpression: "#ItemType, #OrganizationId",
         ExpressionAttributeNames: {
           "#ItemType": "ItemType",
@@ -28,9 +31,7 @@ export class ClinicRepository implements IClinicRepository {
       }),
     );
 
-    const clinicItem = Item as
-      | Pick<ClinicDynamoDBSchema, "ItemType" | "OrganizationId">
-      | undefined;
+    const clinicItem = Item as ClinicOrganizationItem | undefined;
     if (clinicItem?.ItemType !== CLINIC_ITEM_TYPE) return undefined;
     return clinicItem.OrganizationId;
   }
