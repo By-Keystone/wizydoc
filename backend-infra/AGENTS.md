@@ -56,13 +56,40 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 - A un usuario se le identifica por el `sub` del token, nunca por el correo:
   el correo de Cognito lo puede cambiar el propio usuario.
 
-## Comandos
+## Ciclo de trabajo
 
-```bash
-pnpm typecheck   # ← obligatorio antes de dar algo por terminado
-pnpm check       # ← obligatorio antes de dar algo por terminado
-pnpm test        # pruebas de síntesis, de casos de uso y de criterios
-```
+Este archivo es el mapa: dice dónde está cada cosa y qué no se negocia. El
+detalle vive en `docs/spec/<slug>/` y en el código, y lo que se puede comprobar
+lo comprueban las herramientas, no este texto.
+
+1. **Lo ambiguo se resuelve en la spec.** Si no responde algo que cambia el
+   comportamiento, se pregunta al humano antes del código. Las decisiones
+   técnicas (capas, archivos, permisos) las toma quien implementa, salvo los
+   ítems nuevos de DynamoDB, que se acuerdan con el humano.
+2. **Después de cada cambio, los tres sensores**, hasta que pasan los tres:
+
+   ```bash
+   pnpm typecheck   # tipos
+   pnpm check       # formato y lint de Biome; `pnpm format` arregla el formato
+   pnpm test        # síntesis de CDK, casos de uso y criterios de la spec
+   ```
+
+   `pnpm test` sintetiza el stack con props de prueba, sin `.env`, sin
+   credenciales y sin empaquetar las Lambdas: prueba la infraestructura sin
+   desplegar, pero no el bundling con esbuild. Un sensor en rojo se arregla en
+   la causa; no se apaga con `biome-ignore`, `@ts-expect-error` o `skip` para
+   que pase.
+3. **Al terminar, el informe:** qué sensores corriste y su resultado, y qué
+   quedó sin verificar (el bundling, un despliegue). Con uno en rojo, no está
+   terminado.
+4. **Un error que se repite pide un sensor, no un párrafo.** Si una regla se
+   rompe dos veces, se vuelve una prueba en `test/` o una regla de Biome, con
+   un mensaje que diga cómo corregirla.
+5. **El mapa no miente.** Si un cambio deja falso algo de este archivo, se
+   corrige en el mismo PR.
+
+Commits y títulos de PR en inglés, con Conventional Commits y el scope
+`backend-infra` (`feat(backend-infra): …`).
 
 `pnpm cdk …` carga `.env` con `dotenv-cli`. Para crearlo, copia `.env.example`.
 En GitHub Actions las variables llegan del entorno; dotenv no pisa las que ya
