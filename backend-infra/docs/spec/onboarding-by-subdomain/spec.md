@@ -42,7 +42,7 @@
 | Cuatro rutas `/api/onboarding/*`, cada una usable sólo en su paso. | Rutas de cada dominio, usables en cualquier momento. |
 | Una ruta fuera de su paso responde 403 con el paso. | No hay 403 por paso. La `policy()` responde 403 sólo si la ruta exige el onboarding terminado. |
 | Omitir el horario es `PUT /api/onboarding/schedule` con `skip: true`. | Omitirlo es terminar sin guardar horario. |
-| Crear el consultorio dos veces lo impide el paso; responde 409. | Lo impide la cuenta: una organización por cuenta; responde 409. |
+| Crear el consultorio dos veces lo impide el paso; responde 409. | El mismo pedido repetido no crea dos: el backend lo reconoce por su contenido y responde lo mismo que la primera vez. Una cuenta puede tener varias organizaciones. |
 | Invitar está fuera del onboarding. | Es un paso opcional, sin ruta todavía. |
 
 ## El paso calculado
@@ -115,34 +115,40 @@ Guarda el plan de la cuenta del usuario. Sólo el dueño de la cuenta.
 
 ### `POST /api/organizations`: tu consultorio
 
-Crea la organización de la cuenta con su primera sede. Sólo el dueño de la
-cuenta, y una sola vez por cuenta. En una transacción crea lo mismo que la spec
-anterior: la organización y la sede, con el mismo nombre y la dirección en la
-sede; la membership `ADMIN` del usuario sobre la organización, y la membership
-`DOCTOR` sobre la sede con `Specialties` igual a la especialidad que escribió.
-No cambia ningún dato del usuario.
+Crea una organización de la cuenta con su primera sede. Sólo el dueño de la
+cuenta. Los ids los genera el backend. En una transacción crea lo mismo que la
+spec anterior: la organización y la sede, con el mismo nombre y la dirección en
+la sede; la membership `ADMIN` del usuario sobre la organización, y la
+membership `DOCTOR` sobre la sede con `Specialties` igual a la especialidad que
+escribió. No cambia ningún dato del usuario.
 
 Los campos `name`, `address` y `specialty`, sus reglas y sus mensajes son los de
 la spec anterior.
 
+**Un pedido repetido no crea dos organizaciones.** Si el mismo usuario manda los
+mismos datos (ya recortados) dentro de las 24 horas siguientes, el backend no
+crea nada y responde el mismo 201, con los mismos ids. Así, un doble clic, un
+reintento por mala conexión o dos pestañas dejan una sola organización. La app
+no manda nada extra: el backend reconoce el pedido por su contenido. Con algún
+dato distinto, es otro pedido y crea otra organización.
+
 | Código | Cuándo | Cuerpo |
 |---|---|---|
-| 201 | Se creó la organización con su sede. | `{ "organizationId", "clinicId" }` |
+| 201 | Se creó la organización con su sede, o es un pedido repetido. | `{ "organizationId", "clinicId" }` |
 | 400 | La entrada es inválida. | `{ "message": "<primer error>" }` |
 | 403 | No es el dueño de la cuenta. | `{ "message": "No tienes permiso para hacer esto." }` |
-| 409 | La cuenta ya tiene una organización. | `{ "message": "Tu consultorio ya está creado." }` |
+| 409 | El mismo pedido llegó dos veces a la vez y el primero todavía no termina. | `{ "message": "Tu consultorio ya se está creando." }` |
 | 500 | Falla DynamoDB. | `{ "message": "No pudimos crear tu consultorio. Intenta de nuevo." }` |
 
-### `GET /api/organizations/me`: tu consultorio, para seguir
+### `GET /api/organizations`: tus consultorios
 
-La organización de la cuenta del usuario y sus sedes. La app la usa para saber
-en qué sede guardar el horario, por ejemplo si cerró la app después de crear el
-consultorio. Exige ser miembro de esa organización.
+Las organizaciones de las que el usuario es miembro, con sus sedes. La app la
+usa para saber en qué sede guardar el horario, por ejemplo si cerró la app
+después de crear el consultorio.
 
 | Código | Cuándo | Cuerpo |
 |---|---|---|
-| 200 | La cuenta tiene organización y el usuario es miembro. | `{ "organizationId", "name", "clinics": [{ "id", "name", "address" }] }` |
-| 404 | La cuenta no tiene organización, o el usuario no es miembro. | `{ "message": "No encontramos lo que buscas." }` |
+| 200 | Siempre; la lista puede estar vacía. | `{ "organizations": [{ "id", "name", "clinics": [{ "id", "name", "address" }] }] }` |
 | 500 | Falla DynamoDB. | `{ "message": "No pudimos cargar tu consultorio. Intenta de nuevo." }` |
 
 ### `PUT /api/clinics/{resourceId}/doctors/me/schedule`: tu horario
@@ -223,6 +229,9 @@ que ya lo tienen lo conservan, pero nadie lo lee.
   rotos, y terminar el onboarding igual exige los tres pasos obligatorios.
 - **`GET /api/me` lee más:** el plan de la cuenta, además de lo que ya leía. Es
   una lectura más, y sólo en esa ruta.
+- **Dos pedidos idénticos en 24 horas son uno solo.** Quien quiera crear dos
+  organizaciones con el mismo nombre, la misma dirección y la misma especialidad
+  el mismo día obtiene una. Con cualquier dato distinto, se crean las dos.
 - **Un paso opcional omitido puede volver a aparecer:** quien omite «Invitar» y
   sale antes de guardar u omitir el horario vuelve a verlo. El humano lo
   prefirió a guardar los pasos omitidos (PRD, fila 13).
@@ -250,10 +259,12 @@ que ya lo tienen lo conservan, pero nadie lo lee.
 - `POST /api/organizations` crea, en una transacción, la organización, la sede,
   la membership `ADMIN` sobre la organización y la membership `DOCTOR` sobre la
   sede con la especialidad.
-- De dos pedidos a la vez para crear la organización de una cuenta, sólo uno la
-  crea; el otro responde 409.
-- `GET /api/organizations/me` responde la organización y sus sedes a sus
-  miembros, y 404 si la cuenta no tiene organización.
+- El mismo pedido de crear una organización, repetido dentro de 24 horas, crea
+  una sola y responde las dos veces el mismo 201, con los mismos ids.
+- De dos pedidos idénticos a la vez, sólo uno crea la organización.
+- Un pedido con algún dato distinto crea otra organización en la misma cuenta.
+- `GET /api/organizations` responde las organizaciones de las que el usuario es
+  miembro, con sus sedes, y una lista vacía si no tiene ninguna.
 - `PUT /api/clinics/{resourceId}/doctors/me/schedule` guarda el horario de quien
   atiende en la sede, y reemplaza el anterior.
 - Guardar el horario en una sede donde el usuario no atiende responde 403,
