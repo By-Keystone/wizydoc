@@ -1,7 +1,7 @@
 import { App } from "aws-cdk-lib";
-import { BackendStack } from "../lib/backend-stack";
-import { isPlatformOrigin } from "../lib/platform-origin";
-import { requireEnv } from "../lib/src/shared/env";
+import { BackendStack } from "../infra/backend-stack";
+import { isPlatformOrigin } from "../infra/platform-origin";
+import { requireEnv } from "../src/env";
 
 const DEPLOYMENT_REGION = "us-east-2";
 

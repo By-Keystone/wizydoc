@@ -1,7 +1,8 @@
 # Plan: el backend por subdominio y el onboarding calculado
 
 Spec: [spec.md](./spec.md) · Ticket: WIZ-77 · Va sobre la parte 3 de
-[../session/plan.md](../session/plan.md) (#164), y reemplaza a la parte 4 de ese
+[../session/plan.md](../session/plan.md) (#164, que no se mergea: su código entra en
+la parte 3a), y reemplaza a la parte 4 de ese
 plan y a todo el plan de [../onboarding/](../onboarding/), que sólo vive en las
 ramas `wiz-77-*` (#167 a #174).
 
@@ -169,8 +170,9 @@ sin pruebas ni docs. Los movimientos de la parte 2 son renombres.
 | Parte | Qué entrega | Reusa | Tamaño estimado |
 |---|---|---|---|
 | 1 | Las filas 13 y 14 del PRD, esta spec y este plan. | — | sólo docs |
-| 2 | **La estructura:** `lib/src/` → `src/`, `lib/*.ts` → `infra/`, `access` → `src/authorization/`, `shared/` a la raíz de `src/`, la cuenta de `users` a `accounts` con el esquema de escritura propio del registro, `test/architecture.test.ts` y el mapa de `AGENTS.md`. Sin cambios de comportamiento: las Lambdas conservan sus ids. | #164 | ~120 líneas, más los renombres |
-| 3 | **El autorizador y `GET /api/me`** con el paso calculado; la policy con `onboardingCompleted`; el registro deja de escribir `OnboardingStep`. | el autorizador y `/api/me` de #165 | ~320 |
+| 2 | **La estructura**, desde `main`: `lib/src/` → `src/`, `lib/*.ts` → `infra/`, `shared/` y lo genérico de DynamoDB (`client`, `lost-race`, `epoch-seconds`) a la raíz de `src/`, `users` → `src/subdomains/users/`, `test/architecture.test.ts` y el mapa de `AGENTS.md`. Sin cambios de comportamiento: las Lambdas conservan sus ids. `accounts` y `src/authorization/` nacen en la parte que los usa por primera vez. | — | ~70 líneas, más los renombres |
+| 3a | **`src/authorization/`:** la policy y la lectura de la sesión, con `onboardingCompleted` en lugar del paso. Sale la lectura de la sesión que hoy tiene `users` (#162). | la policy de #164 | ~350 |
+| 3b | **El autorizador, `addPrivateRoute` y `GET /api/me`** con el paso calculado; el registro deja de escribir `OnboardingStep`. | el autorizador y `/api/me` de #165 | ~300 |
 | 4 | **`PUT /api/users/me`**, con los value objects de nombre, celular y tratamiento. | #167 y #168 | ~250 |
 | 5 | **`PUT /api/accounts/me/subscription`**. | #170 | ~170 |
 | 6 | **Los ítems de `organizations`** (la organización, la sede y las memberships), la idempotencia de `src/idempotency/` y `POST /api/organizations`. | #171 y #172 | ~380 |
@@ -180,9 +182,9 @@ sin pruebas ni docs. Los movimientos de la parte 2 son renombres.
 
 - **Orden de despliegue:** el de las partes. Cada push a `main` despliega a
   staging, y ninguna parte necesita a otra desplegada antes.
-- **Las partes 4 a 9** sólo dependen de la 3. Se apilan en orden porque todas
+- **Las partes 4 a 9** sólo dependen de la 3b. Se apilan en orden porque todas
   tocan `infra/backend-stack.ts` y `test/fakes.ts`.
-- **Al abrir la parte 3,** #165 y #167 a #174 se cierran con un comentario que
+- **Al abrir la parte 3a,** #164, #165 y #167 a #174 se cierran con un comentario que
   dice qué parte reemplaza a cada uno. Sus ramas se borran a mano: desde las
   sesiones de Claude no se pueden borrar ramas.
 

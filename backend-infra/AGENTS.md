@@ -24,18 +24,31 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 
 ## Estructura
 
-- `bin/` y `lib/*.ts`: la app y los constructs de CDK.
-- `lib/src/<módulo>/`: el código de las Lambdas, por capas. Las dependencias
-  apuntan hacia el dominio.
-  - `domain/`: entidades con su fábrica, value objects (esquemas de Zod con
-    marca) y contratos de repositorio. Sin AWS.
-  - `application/`: casos de uso (`<acción>.usecase.ts`, con su esquema de
-    entrada) y `ports/` para los servicios externos.
-  - `infrastructure/`: las implementaciones con DynamoDB, Cognito y SES.
-  - `handlers/`: las Lambdas. Arman las piezas y traducen HTTP, sin lógica de
-    negocio.
-- `test/`: pruebas de síntesis de CDK y de los casos de uso con dobles en
-  memoria.
+- `bin/`: la app de CDK. `infra/`: sus constructs.
+- `src/`: el código de las Lambdas.
+  - `src/subdomains/<subdominio>/`: cada subdominio del negocio (`users`, y
+    los que vengan: `accounts`, `organizations`, `doctors`), por capas. Las
+    dependencias apuntan hacia el dominio.
+    - `domain/`: entidades con su fábrica, value objects (esquemas de Zod con
+      marca) y contratos de repositorio. Sin AWS.
+    - `application/`: casos de uso (`<acción>.usecase.ts`, con su esquema de
+      entrada) y `ports/` para los servicios externos.
+    - `infrastructure/`: las implementaciones con DynamoDB, Cognito y SES.
+    - `handlers/`: las Lambdas. Arman las piezas y traducen HTTP, sin lógica
+      de negocio.
+  - La raíz de `src/` (`http/`, `dynamodb/`, `env.ts`, `errors.ts`): lo que
+    usan todos, cada cosa con un nombre que dice para qué es. No hay carpeta
+    `shared/`.
+- **Un subdominio importa su propio código y la raíz de `src/`, nunca otro
+  subdominio, y la raíz no importa ningún subdominio.** Cada ítem de la tabla
+  tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
+  su propio esquema, con sólo las claves y los atributos que usa, en un puerto,
+  y una prueba en `test/subdomains/<subdominio>/contracts.test.ts` comprueba que
+  lo que uno escribe es lo que el otro lee. Las reglas las revisa
+  `test/architecture.test.ts`.
+- `test/`: la misma forma que `src/` (`test/subdomains/<subdominio>/`), más
+  `test/infra/` con las pruebas de síntesis de CDK. Los casos de uso se prueban
+  con dobles en memoria.
 
 ## DynamoDB
 
