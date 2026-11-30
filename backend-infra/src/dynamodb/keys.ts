@@ -36,11 +36,16 @@ export type MembershipSk = `MEMBERSHIP#${string}`;
 export const membershipSk = (resourceId: string): MembershipSk =>
   `MEMBERSHIP#${resourceId}`;
 
-// La cuenta: la crea `users` al confirmar el registro.
+// La cuenta: la crea `users` al confirmar el registro. Su plan lo escribe
+// `accounts`, en la misma partición.
 
 export type AccountPk = `ACCOUNT#${string}`;
 export const accountPk = (accountId: string): AccountPk =>
   `ACCOUNT#${accountId}`;
+
+/** El plan de la cuenta, en la partición de la cuenta. */
+export const SUBSCRIPTION_SK = "SUBSCRIPTION";
+export type SubscriptionSk = typeof SUBSCRIPTION_SK;
 
 // La sede: la lee `authorization` para heredar el rol de su organización.
 

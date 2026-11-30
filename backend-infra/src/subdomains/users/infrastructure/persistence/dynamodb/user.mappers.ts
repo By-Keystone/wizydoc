@@ -21,7 +21,6 @@ export const fromDomainToDynamo = (user: User): UsersDynamoDBSchema => {
     Confirmed: user.confirmed,
     Email: user.email,
     AccountId: user.accountId,
-    OnboardingStep: user.onboardingStep,
     CognitoSub: user.cognitoSub,
   };
 };

@@ -1,4 +1,8 @@
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import type {
+  AccountOverview,
+  IAccountOverviews,
+} from "../src/subdomains/users/application/ports/account-overview.port";
 import type { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import type { SendEmailCommandInput, SESv2Client } from "@aws-sdk/client-sesv2";
 import type { Account } from "../src/subdomains/users/domain/account.entity";
@@ -155,6 +159,16 @@ export class InMemoryUsers implements IUserRepository, ISessionRepository {
       },
       memberships: this.memberships.get(user.id) ?? [],
     };
+  }
+}
+
+export class InMemoryAccountOverviews implements IAccountOverviews {
+  readonly accounts = new Map<string, AccountOverview>();
+
+  async findByAccountId(
+    accountId: string,
+  ): Promise<AccountOverview | undefined> {
+    return this.accounts.get(accountId);
   }
 }
 
@@ -457,7 +471,6 @@ export const buildUser = (overrides: Partial<User> = {}): User => ({
   email: emailSchema.parse("ana@clinica.pe"),
   confirmed: true,
   accountId: "01M6MSQWFCK15Q3X04AQEQ0S9R",
-  onboardingStep: "COMPLETED",
   cognitoSub: COGNITO_SUB,
   ...overrides,
 });

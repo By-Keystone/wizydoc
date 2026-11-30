@@ -70,14 +70,19 @@ const route = ({
   clinics.organizationIds.set(CLINIC_ID, ORGANIZATION_ID);
   const authorizeRequest = new AuthorizeRequestUseCase(users, clinics, policy);
   const authorized: unknown[] = [];
+  const receivedMemberships: Membership[][] = [];
 
   const call = (event = privateEvent({ resourceId: CLINIC_ID })) =>
     handlePrivateRoute(event, authorizeRequest, async (request) => {
-      authorized.push(request);
+      // Las memberships que recibe la ruta tienen su propia prueba: aquí se
+      // compara lo que decide la policy.
+      const { memberships: received, ...decided } = request;
+      receivedMemberships.push(received);
+      authorized.push(decided);
       return { statusCode: 200, body: "{}" };
     });
 
-  return { users, clinics, authorized, call };
+  return { users, clinics, authorized, receivedMemberships, call };
 };
 
 const message = (response: { body: string }) => JSON.parse(response.body);
@@ -231,6 +236,21 @@ test("una ruta que exige ser miembro entrega la membership a la ruta", async () 
       directMembership: membership,
     },
   ]);
+});
+
+test("la ruta recibe todas las memberships del usuario, como las leyó la policy, para no volver a leerlas", async () => {
+  const memberships = [
+    clinicMembership(),
+    organizationMembership({ role: "ADMIN" }),
+  ];
+  const withResource = route({ policy: clinicRoute, memberships });
+  const withoutResource = route({ memberships });
+
+  await withResource.call();
+  await withoutResource.call(privateEvent());
+
+  assert.deepEqual(withResource.receivedMemberships, [memberships]);
+  assert.deepEqual(withoutResource.receivedMemberships, [memberships]);
 });
 
 test("una ruta que exige ciertos roles responde 403 si la membership tiene otro", async () => {

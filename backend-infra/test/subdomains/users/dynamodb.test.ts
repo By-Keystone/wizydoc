@@ -465,8 +465,10 @@ test("crear la cuenta confirmada guarda el usuario, su cuenta y su constancia y 
   assert.equal(userPut.Put?.Item?.PK, `USER#${user.id}`);
   assert.equal(userPut.Put?.Item?.Confirmed, true);
   assert.equal(userPut.Put?.Item?.AccountId, account.id);
-  assert.equal(userPut.Put?.Item?.OnboardingStep, "PERSONAL_DATA");
-  assert.equal("OnboardingCompleted" in (userPut.Put?.Item ?? {}), false);
+  // El paso del onboarding se calcula: el registro no lo guarda, ni guarda
+  // que terminó (docs/spec/onboarding-by-subdomain/spec.md).
+  assert.equal("OnboardingStep" in (userPut.Put?.Item ?? {}), false);
+  assert.equal("OnboardingCompletedAt" in (userPut.Put?.Item ?? {}), false);
   assert.equal(userPut.Put?.ConditionExpression, "attribute_not_exists(PK)");
   assert.deepEqual(accountPut.Put?.Item, {
     PK: `ACCOUNT#${account.id}`,
@@ -525,7 +527,6 @@ test("el usuario nuevo ya no guarda OnboardingCompleted", async () => {
     Email: "ana@clinica.pe",
     Confirmed: true,
     AccountId: account.id,
-    OnboardingStep: "PERSONAL_DATA",
     CognitoSub: COGNITO_SUB,
   });
 });

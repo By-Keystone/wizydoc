@@ -1,5 +1,4 @@
 import type { ULID } from "ulid";
-import type { OnboardingStep } from "../../../domain/user.entity";
 import type { EmailVO } from "../../../domain/value-objects/email.vo";
 import type {
   NoSortKey,
@@ -22,6 +21,5 @@ export interface UsersDynamoDBSchema {
   Email: EmailVO;
   Confirmed: boolean;
   AccountId: ULID;
-  OnboardingStep: OnboardingStep;
   CognitoSub?: string;
 }
