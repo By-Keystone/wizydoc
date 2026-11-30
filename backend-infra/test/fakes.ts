@@ -1,7 +1,8 @@
+import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import type { CognitoIdentityProviderClient } from "@aws-sdk/client-cognito-identity-provider";
 import type { SendEmailCommandInput, SESv2Client } from "@aws-sdk/client-sesv2";
-import type { Account } from "../../../src/subdomains/users/domain/account.entity";
-import type { IAccountExistsNotices } from "../../../src/subdomains/users/application/ports/account-exists-notices.port";
+import type { Account } from "../src/subdomains/users/domain/account.entity";
+import type { IAccountExistsNotices } from "../src/subdomains/users/application/ports/account-exists-notices.port";
 import type {
   ISessionProvider,
   RefreshedSession,
@@ -9,33 +10,36 @@ import type {
   SignInAttempt,
   SignInCredentials,
   StartSessionInput,
-} from "../../../src/subdomains/users/application/ports/session-provider.port";
-import type { ISignUpVerificationTokenRepository } from "../../../src/subdomains/users/domain/repository/sign-up-verification-token.repository";
-import type { VerificationToCommit } from "../../../src/subdomains/users/domain/repository/user.repository";
-import type { IIpRateLimit } from "../../../src/subdomains/users/application/ports/ip-rate-limit.port";
+} from "../src/subdomains/users/application/ports/session-provider.port";
+import type { ISignUpVerificationTokenRepository } from "../src/subdomains/users/domain/repository/sign-up-verification-token.repository";
+import type { VerificationToCommit } from "../src/subdomains/users/domain/repository/user.repository";
+import type { IIpRateLimit } from "../src/subdomains/users/application/ports/ip-rate-limit.port";
 import type {
   CreateUserIfAbsentInput,
   IIdentityProvider,
-} from "../../../src/subdomains/users/application/ports/identity-provider.port";
-import type { ISignUpEmails } from "../../../src/subdomains/users/application/ports/sign-up-emails.port";
-import type { ISignUpCodeRepository } from "../../../src/subdomains/users/domain/repository/sign-up-code.repository";
+} from "../src/subdomains/users/application/ports/identity-provider.port";
+import type { ISignUpEmails } from "../src/subdomains/users/application/ports/sign-up-emails.port";
+import type { ISignUpCodeRepository } from "../src/subdomains/users/domain/repository/sign-up-code.repository";
 import {
   SIGN_UP_CODE_MAX_ATTEMPTS,
   type SignUpCode,
-} from "../../../src/subdomains/users/domain/sign-up-code.entity";
-import type { SignUpVerificationToken } from "../../../src/subdomains/users/domain/sign-up-verification-token.entity";
-import type { Membership } from "../../../src/subdomains/users/domain/membership.entity";
+} from "../src/subdomains/users/domain/sign-up-code.entity";
+import type { SignUpVerificationToken } from "../src/subdomains/users/domain/sign-up-verification-token.entity";
+import type { PrivateApiGatewayEvent } from "../src/http/api-gateway";
 import type {
-  IUserRepository,
+  ISessionRepository,
   UserWithMemberships,
-} from "../../../src/subdomains/users/domain/repository/user.repository";
-import type { TermsAcceptance } from "../../../src/subdomains/users/domain/terms-acceptance.entity";
-import type { User } from "../../../src/subdomains/users/domain/user.entity";
+} from "../src/authorization/domain/repository/session.repository";
+import type { Membership } from "../src/authorization/domain/membership.entity";
+import type { IClinicOrganizations } from "../src/authorization/application/ports/clinic-organizations.port";
+import type { IUserRepository } from "../src/subdomains/users/domain/repository/user.repository";
+import type { TermsAcceptance } from "../src/subdomains/users/domain/terms-acceptance.entity";
+import type { User } from "../src/subdomains/users/domain/user.entity";
 import {
   type EmailVO,
   emailSchema,
-} from "../../../src/subdomains/users/domain/value-objects/email.vo";
-import { SesSignUpEmails } from "../../../src/subdomains/users/infrastructure/email/ses/sign-up-emails";
+} from "../src/subdomains/users/domain/value-objects/email.vo";
+import { SesSignUpEmails } from "../src/subdomains/users/infrastructure/email/ses/sign-up-emails";
 
 export const COGNITO_SUB = "4b1c7a2e-0000-4000-8000-000000000001";
 export const FROM_ADDRESS = "WizyDoc <no-reply@wizydoc.app>";
@@ -86,11 +90,15 @@ export class RecordingSessions implements Pick<ISessionProvider, "start"> {
   }
 }
 
-export class InMemoryUsers implements IUserRepository {
+export class InMemoryUsers implements IUserRepository, ISessionRepository {
   readonly users: User[];
   readonly createdUsers: User[] = [];
   readonly createdAccounts: Account[] = [];
   readonly memberships = new Map<string, Membership[]>();
+  // El ítem del usuario de `users` todavía no guarda `OnboardingCompletedAt`
+  // (llega con la ruta de terminar el onboarding): las pruebas de la policy
+  // marcan aquí a quien no lo terminó.
+  readonly incompleteOnboarding = new Set<string>();
   readonly termsAcceptances: TermsAcceptance[] = [];
   failOnCreate = false;
   failOnRead = false;
@@ -136,9 +144,44 @@ export class InMemoryUsers implements IUserRepository {
       (existing) => existing.cognitoSub === cognitoSub,
     );
     if (!user) return undefined;
-    return { user, memberships: this.memberships.get(user.id) ?? [] };
+    return {
+      user: {
+        id: user.id,
+        email: user.email,
+        confirmed: user.confirmed,
+        accountId: user.accountId,
+        onboardingCompleted: !this.incompleteOnboarding.has(user.id),
+        cognitoSub: user.cognitoSub,
+      },
+      memberships: this.memberships.get(user.id) ?? [],
+    };
   }
 }
+
+export class InMemoryClinicOrganizations implements IClinicOrganizations {
+  readonly organizationIds = new Map<string, string>();
+  reads = 0;
+
+  async findOrganizationId(clinicId: string): Promise<string | undefined> {
+    this.reads += 1;
+    return this.organizationIds.get(clinicId);
+  }
+}
+
+export const privateEvent = ({
+  sub = COGNITO_SUB,
+  resourceId,
+  ...overrides
+}: {
+  sub?: unknown;
+  resourceId?: string;
+} & Partial<PrivateApiGatewayEvent> = {}): PrivateApiGatewayEvent => ({
+  body: null,
+  headers: {},
+  pathParameters: resourceId ? { resourceId } : null,
+  requestContext: { authorizer: { claims: { sub } } },
+  ...overrides,
+});
 
 export class FakeClock {
   readonly waits: number[] = [];
@@ -439,4 +482,33 @@ export const cognitoClient = (responses: Record<string, unknown>) => {
     },
   } as unknown as CognitoIdentityProviderClient;
   return { client, sent };
+};
+
+export const capturingClient = ({
+  failure,
+  response = {},
+}: {
+  failure?: Error;
+  response?: unknown;
+} = {}) => {
+  const inputs: unknown[] = [];
+  const client = {
+    send: async (command: { input: unknown }) => {
+      inputs.push(command.input);
+      if (failure) throw failure;
+      return response;
+    },
+  } as unknown as DynamoDBDocumentClient;
+  return { client, inputs };
+};
+
+export const sequenceClient = (...responses: unknown[]) => {
+  const inputs: unknown[] = [];
+  const client = {
+    send: async (command: { input: unknown }) => {
+      inputs.push(command.input);
+      return responses.shift();
+    },
+  } as unknown as DynamoDBDocumentClient;
+  return { client, inputs };
 };

@@ -7,7 +7,7 @@ import { emailSchema } from "../../../src/subdomains/users/domain/value-objects/
 import { SIGN_OUT_FAILED } from "../../../src/subdomains/users/handlers/http-messages";
 import { handleRefreshSession } from "../../../src/subdomains/users/handlers/refresh-session.http";
 import { handleSignOut } from "../../../src/subdomains/users/handlers/sign-out.http";
-import { InMemoryCognitoSessions } from "./fakes";
+import { InMemoryCognitoSessions } from "../../fakes";
 
 const EMAIL = emailSchema.parse("ana@clinica.pe");
 const PASSWORD = "una-clave-segura";
