@@ -1,16 +1,14 @@
-type PK = `SIGN_UP_VERIFICATION#${string}`;
-type SK = "!";
+import type {
+  NoSortKey,
+  SignUpVerificationTokenPk,
+} from "../../../../../dynamodb/keys";
 
 export const SIGN_UP_VERIFICATION_ITEM_TYPE = "SIGN_UP_VERIFICATION";
 
 export interface SignUpVerificationTokenDynamoDBSchema {
-  PK: PK;
-  SK: SK;
+  PK: SignUpVerificationTokenPk;
+  SK: NoSortKey;
   ItemType: typeof SIGN_UP_VERIFICATION_ITEM_TYPE;
   Email: string;
   DeleteAfter: number;
 }
-
-export const signUpVerificationTokenPk = (tokenHash: string): PK =>
-  `SIGN_UP_VERIFICATION#${tokenHash}`;
-export const signUpVerificationTokenSk = (): SK => "!";

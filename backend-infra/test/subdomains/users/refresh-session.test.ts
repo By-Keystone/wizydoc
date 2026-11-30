@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { INVALID_REQUEST } from "../../../src/http/messages";
+import { INVALID_REQUEST, SESSION_EXPIRED } from "../../../src/http/messages";
 import { RefreshSessionUseCase } from "../../../src/subdomains/users/application/refresh-session.usecase";
 import { emailSchema } from "../../../src/subdomains/users/domain/value-objects/email.vo";
-import {
-  SESSION_EXPIRED,
-  SESSION_REFRESH_FAILED,
-} from "../../../src/subdomains/users/handlers/http-messages";
+import { SESSION_REFRESH_FAILED } from "../../../src/subdomains/users/handlers/http-messages";
 import { handleRefreshSession } from "../../../src/subdomains/users/handlers/refresh-session.http";
-import { InMemoryCognitoSessions } from "./fakes";
+import { InMemoryCognitoSessions } from "../../fakes";
 
 const EMAIL = emailSchema.parse("ana@clinica.pe");
 const PASSWORD = "una-clave-segura";

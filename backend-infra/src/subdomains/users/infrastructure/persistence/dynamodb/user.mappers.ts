@@ -1,24 +1,21 @@
 import type { User } from "../../../domain/user.entity";
 import {
-  gsi1pk,
-  gsi1sk,
-  gsi2pk,
-  gsi2sk,
-  pk,
-  sk,
-  USER_ITEM_TYPE,
-  type UsersDynamoDBSchema,
-} from "./user.schema";
+  NO_SORT_KEY,
+  userCognitoGsi2Pk,
+  userEmailGsi1Pk,
+  userPk,
+} from "../../../../../dynamodb/keys";
+import { USER_ITEM_TYPE, type UsersDynamoDBSchema } from "./user.schema";
 
 export const fromDomainToDynamo = (user: User): UsersDynamoDBSchema => {
   return {
-    PK: pk(user.id),
-    SK: sk(),
+    PK: userPk(user.id),
+    SK: NO_SORT_KEY,
     ItemType: USER_ITEM_TYPE,
-    GSI1PK: gsi1pk(user.email),
-    GSI1SK: gsi1sk(),
+    GSI1PK: userEmailGsi1Pk(user.email),
+    GSI1SK: NO_SORT_KEY,
     ...(user.cognitoSub
-      ? { GSI2PK: gsi2pk(user.cognitoSub), GSI2SK: gsi2sk() }
+      ? { GSI2PK: userCognitoGsi2Pk(user.cognitoSub), GSI2SK: NO_SORT_KEY }
       : {}),
     Id: user.id,
     Confirmed: user.confirmed,
@@ -28,22 +25,3 @@ export const fromDomainToDynamo = (user: User): UsersDynamoDBSchema => {
     CognitoSub: user.cognitoSub,
   };
 };
-
-export const fromDynamoToDomain = ({
-  Id,
-  Email,
-  Confirmed,
-  AccountId,
-  OnboardingStep,
-  CognitoSub,
-}: Pick<
-  UsersDynamoDBSchema,
-  "Id" | "Email" | "Confirmed" | "AccountId" | "OnboardingStep" | "CognitoSub"
->): User => ({
-  id: Id,
-  email: Email,
-  confirmed: Confirmed,
-  accountId: AccountId,
-  onboardingStep: OnboardingStep,
-  cognitoSub: CognitoSub,
-});

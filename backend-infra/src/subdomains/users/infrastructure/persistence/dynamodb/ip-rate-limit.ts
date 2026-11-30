@@ -1,4 +1,5 @@
 import { isIPv6 } from "node:net";
+import { ipRateLimitKey } from "../../../../../dynamodb/keys";
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import {
   type DynamoDBDocumentClient,
@@ -84,10 +85,11 @@ export class DynamoDBIpRateLimit implements IIpRateLimit {
       await this.client.send(
         new UpdateCommand({
           TableName: this.tableName,
-          Key: {
-            PK: `${this.limit.itemType}#${rateLimitSubject(ipAddress)}`,
-            SK: String(windowStart),
-          },
+          Key: ipRateLimitKey(
+            this.limit.itemType,
+            rateLimitSubject(ipAddress),
+            windowStart,
+          ),
           UpdateExpression:
             "ADD Attempts :one SET DeleteAfter = :deleteAfter, ItemType = :itemType",
           ConditionExpression:

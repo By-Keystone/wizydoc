@@ -1,71 +1,31 @@
 import {
   type DynamoDBDocumentClient,
   QueryCommand,
-  type QueryCommandOutput,
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import type { Account } from "../../../domain/account.entity";
 import type {
   IUserRepository,
-  UserWithMemberships,
   VerificationToCommit,
 } from "../../../domain/repository/user.repository";
 import type { TermsAcceptance } from "../../../domain/terms-acceptance.entity";
 import type { User } from "../../../domain/user.entity";
 import type { EmailVO } from "../../../domain/value-objects/email.vo";
 import { fromAccountToDynamo } from "./account.mappers";
-import { isLostRace } from "../../../../../dynamodb/lost-race";
-import { fromDynamoToMembership } from "./membership.mappers";
 import {
-  MEMBERSHIP_ITEM_TYPE,
-  type MembershipDynamoDBSchema,
-} from "./membership.schema";
-import {
+  NO_SORT_KEY,
   signUpVerificationTokenPk,
-  signUpVerificationTokenSk,
-} from "./sign-up-verification-token.schema";
+  userCognitoGsi2Pk,
+  userEmailGsi1Pk,
+} from "../../../../../dynamodb/keys";
+import { isLostRace } from "../../../../../dynamodb/lost-race";
 import { fromTermsAcceptanceToDynamo } from "./terms-acceptance.mappers";
-import { fromDomainToDynamo, fromDynamoToDomain } from "./user.mappers";
-import {
-  gsi1pk,
-  gsi2pk,
-  pk,
-  USER_ITEM_TYPE,
-  type UsersDynamoDBSchema,
-} from "./user.schema";
+import { fromDomainToDynamo } from "./user.mappers";
+import { USER_ITEM_TYPE } from "./user.schema";
 
 const ONLY_IF_NEW = "attribute_not_exists(PK)";
 const ONLY_IF_VERIFICATION_IS_VALID =
   "attribute_exists(PK) AND Email = :email AND DeleteAfter > :now";
-
-const PARTITION_READ_ATTRIBUTES = [
-  "ItemType",
-  "Id",
-  "Email",
-  "Confirmed",
-  "AccountId",
-  "OnboardingStep",
-  "CognitoSub",
-  "ResourceId",
-  "ResourceType",
-  "Role",
-];
-
-type SessionPartitionItem =
-  | Pick<
-      UsersDynamoDBSchema,
-      | "ItemType"
-      | "Id"
-      | "Email"
-      | "Confirmed"
-      | "AccountId"
-      | "OnboardingStep"
-      | "CognitoSub"
-    >
-  | Pick<
-      MembershipDynamoDBSchema,
-      "ItemType" | "ResourceId" | "ResourceType" | "AccountId" | "Role"
-    >;
 
 export class UserRepository implements IUserRepository {
   constructor(
@@ -104,7 +64,7 @@ export class UserRepository implements IUserRepository {
                 TableName: this.tableName,
                 Key: {
                   PK: signUpVerificationTokenPk(tokenHash),
-                  SK: signUpVerificationTokenSk(),
+                  SK: NO_SORT_KEY,
                 },
                 ConditionExpression: ONLY_IF_VERIFICATION_IS_VALID,
                 ExpressionAttributeValues: {
@@ -130,7 +90,7 @@ export class UserRepository implements IUserRepository {
         IndexName: "GSI1",
         KeyConditionExpression: "#GSI1PK = :gsi1pk",
         ProjectionExpression: "#ItemType",
-        ExpressionAttributeValues: { ":gsi1pk": gsi1pk(email) },
+        ExpressionAttributeValues: { ":gsi1pk": userEmailGsi1Pk(email) },
         ExpressionAttributeNames: {
           "#GSI1PK": "GSI1PK",
           "#ItemType": "ItemType",
@@ -149,7 +109,7 @@ export class UserRepository implements IUserRepository {
         IndexName: "GSI2",
         KeyConditionExpression: "#GSI2PK = :gsi2pk",
         ProjectionExpression: "#ItemType, #Confirmed",
-        ExpressionAttributeValues: { ":gsi2pk": gsi2pk(cognitoSub) },
+        ExpressionAttributeValues: { ":gsi2pk": userCognitoGsi2Pk(cognitoSub) },
         ExpressionAttributeNames: {
           "#GSI2PK": "GSI2PK",
           "#ItemType": "ItemType",
@@ -162,76 +122,5 @@ export class UserRepository implements IUserRepository {
     return (
       Items?.[0]?.ItemType === USER_ITEM_TYPE && Items[0].Confirmed === true
     );
-  }
-
-  async findByCognitoSubWithMemberships(
-    cognitoSub: string,
-  ): Promise<UserWithMemberships | undefined> {
-    const userId = await this.findUserIdByCognitoSub(cognitoSub);
-    if (!userId) return undefined;
-
-    const partition: SessionPartitionItem[] = [];
-    let startKey: QueryCommandOutput["LastEvaluatedKey"];
-    do {
-      const { Items = [], LastEvaluatedKey } = await this.client.send(
-        new QueryCommand({
-          TableName: this.tableName,
-          KeyConditionExpression: "#PK = :pk",
-          FilterExpression: "#ItemType IN (:user, :membership)",
-          ProjectionExpression: PARTITION_READ_ATTRIBUTES.map(
-            (name) => `#${name}`,
-          ).join(", "),
-          ExpressionAttributeValues: {
-            ":pk": pk(userId),
-            ":user": USER_ITEM_TYPE,
-            ":membership": MEMBERSHIP_ITEM_TYPE,
-          },
-          ExpressionAttributeNames: Object.fromEntries([
-            ["#PK", "PK"],
-            ...PARTITION_READ_ATTRIBUTES.map((name) => [`#${name}`, name]),
-          ]),
-          ConsistentRead: true,
-          ...(startKey ? { ExclusiveStartKey: startKey } : {}),
-        }),
-      );
-      partition.push(...(Items as SessionPartitionItem[]));
-      startKey = LastEvaluatedKey;
-    } while (startKey);
-
-    const userItem = partition.find((item) => item.ItemType === USER_ITEM_TYPE);
-    if (!userItem || userItem.CognitoSub !== cognitoSub) return undefined;
-
-    return {
-      user: fromDynamoToDomain(userItem),
-      memberships: partition
-        .filter((item) => item.ItemType === MEMBERSHIP_ITEM_TYPE)
-        .map(fromDynamoToMembership),
-    };
-  }
-
-  private async findUserIdByCognitoSub(
-    cognitoSub: string,
-  ): Promise<string | undefined> {
-    const { Items } = await this.client.send(
-      new QueryCommand({
-        TableName: this.tableName,
-        IndexName: "GSI2",
-        KeyConditionExpression: "#GSI2PK = :gsi2pk",
-        ProjectionExpression: "#ItemType, #Id",
-        ExpressionAttributeValues: { ":gsi2pk": gsi2pk(cognitoSub) },
-        ExpressionAttributeNames: {
-          "#GSI2PK": "GSI2PK",
-          "#ItemType": "ItemType",
-          "#Id": "Id",
-        },
-        Limit: 1,
-      }),
-    );
-
-    const [indexItem] = (Items ?? []) as Pick<
-      UsersDynamoDBSchema,
-      "ItemType" | "Id"
-    >[];
-    return indexItem?.ItemType === USER_ITEM_TYPE ? indexItem.Id : undefined;
   }
 }

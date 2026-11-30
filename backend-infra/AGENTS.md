@@ -42,9 +42,9 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 - **Un subdominio importa su propio código y la raíz de `src/`, nunca otro
   subdominio, y la raíz no importa ningún subdominio.** Cada ítem de la tabla
   tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
-  su propio esquema, con sólo las claves y los atributos que usa, en un puerto,
-  y una prueba en `test/subdomains/<subdominio>/contracts.test.ts` comprueba que
-  lo que uno escribe es lo que el otro lee. Las reglas las revisa
+  su propio esquema, con sólo los atributos que usa, en un puerto, y una prueba
+  de contrato (`contracts.test.ts`, junto a las pruebas de quien lee) comprueba
+  que lo que uno escribe es lo que el otro lee. Las reglas las revisa
   `test/architecture.test.ts`.
 - `test/`: la misma forma que `src/` (`test/subdomains/<subdominio>/`), más
   `test/infra/` con las pruebas de síntesis de CDK. Los casos de uso se prueban
@@ -56,7 +56,11 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   genéricos, `GSI1` y `GSI2`. Sin índices locales.
 - Las claves llevan el prefijo de su entidad (`USER#<ulid>`,
   `USER_EMAIL#<correo>`, `COGNITO#<sub>`). Un ítem sin otra clave de orden usa
-  `SK = "!"`.
+  `SK = "!"` (`NO_SORT_KEY`).
+- **Todas las claves y los índices se arman con `src/dynamodb/keys.ts`**, el
+  catálogo de los patrones de acceso de la tabla: quien escribe un ítem y quien
+  lo lee usan la misma función. Un ítem o un índice nuevo empieza por agregar
+  su clave ahí. Los atributos no van en el catálogo: los declara cada dueño.
 - Todo ítem lleva `ItemType` con su tipo (`USER`, `SIGN_UP_CODE`…), y
   quien lee de un índice genérico revisa `ItemType` antes de mapear.
 - Los ids son ULID.

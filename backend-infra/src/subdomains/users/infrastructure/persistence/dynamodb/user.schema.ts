@@ -1,32 +1,23 @@
 import type { ULID } from "ulid";
 import type { OnboardingStep } from "../../../domain/user.entity";
 import type { EmailVO } from "../../../domain/value-objects/email.vo";
-
-type PKPrefix = "USER#";
-type PK = `${PKPrefix}${string}`;
-
-type SK = "!";
-
-type GSI1PKPrefix = "USER_EMAIL#";
-type GSI1PK = `${GSI1PKPrefix}${string}`;
-
-type GSI1SK = "!";
-
-type GSI2PKPrefix = "COGNITO#";
-type GSI2PK = `${GSI2PKPrefix}${string}`;
-
-type GSI2SK = "!";
+import type {
+  NoSortKey,
+  UserCognitoGsi2Pk,
+  UserEmailGsi1Pk,
+  UserPk,
+} from "../../../../../dynamodb/keys";
 
 export const USER_ITEM_TYPE = "USER";
 
 export interface UsersDynamoDBSchema {
-  PK: PK;
-  SK: SK;
+  PK: UserPk;
+  SK: NoSortKey;
   ItemType: typeof USER_ITEM_TYPE;
-  GSI1PK: GSI1PK;
-  GSI1SK: GSI1SK;
-  GSI2PK?: GSI2PK;
-  GSI2SK?: GSI2SK;
+  GSI1PK: UserEmailGsi1Pk;
+  GSI1SK: NoSortKey;
+  GSI2PK?: UserCognitoGsi2Pk;
+  GSI2SK?: NoSortKey;
   Id: ULID;
   Email: EmailVO;
   Confirmed: boolean;
@@ -34,12 +25,3 @@ export interface UsersDynamoDBSchema {
   OnboardingStep: OnboardingStep;
   CognitoSub?: string;
 }
-
-export const pk = (id: string): PK => `USER#${id}`;
-export const sk = (): SK => "!";
-
-export const gsi1pk = (email: string): GSI1PK => `USER_EMAIL#${email}`;
-export const gsi1sk = (): GSI1SK => "!";
-
-export const gsi2pk = (sub: string): GSI2PK => `COGNITO#${sub}`;
-export const gsi2sk = (): GSI2SK => "!";

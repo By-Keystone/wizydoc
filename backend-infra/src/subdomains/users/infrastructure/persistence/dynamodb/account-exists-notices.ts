@@ -1,4 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import { NO_SORT_KEY, signUpNoticePk } from "../../../../../dynamodb/keys";
 import { type DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
 import type { IAccountExistsNotices } from "../../../application/ports/account-exists-notices.port";
 import { SIGN_UP_EMAIL_COOLDOWN_SECONDS } from "../../../domain/sign-up-code.entity";
@@ -23,8 +24,8 @@ export class DynamoDBAccountExistsNotices implements IAccountExistsNotices {
         new PutCommand({
           TableName: this.tableName,
           Item: {
-            PK: `SIGN_UP_NOTICE#${email}`,
-            SK: "!",
+            PK: signUpNoticePk(email),
+            SK: NO_SORT_KEY,
             ItemType: SIGN_UP_NOTICE_ITEM_TYPE,
             DeleteAfter: nowInSeconds + SIGN_UP_EMAIL_COOLDOWN_SECONDS,
           },
