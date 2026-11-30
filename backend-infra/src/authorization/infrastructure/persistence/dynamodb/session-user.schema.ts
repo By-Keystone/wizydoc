@@ -14,7 +14,3 @@ export interface SessionUserDynamoDBSchema {
   OnboardingCompletedAt?: string;
   CognitoSub?: string;
 }
-
-export const userPk = (id: string): `USER#${string}` => `USER#${id}`;
-export const cognitoGsi2pk = (sub: string): `COGNITO#${string}` =>
-  `COGNITO#${sub}`;

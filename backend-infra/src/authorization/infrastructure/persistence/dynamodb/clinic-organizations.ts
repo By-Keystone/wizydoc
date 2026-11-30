@@ -1,9 +1,10 @@
 import { type DynamoDBDocumentClient, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { clinicPk, NO_SORT_KEY } from "../../../../dynamodb/keys";
 import type { ULID } from "ulid";
 import type { IClinicOrganizations } from "../../../application/ports/clinic-organizations.port";
 
 // Sólo lo que la policy lee del ítem de la sede. El ítem completo lo declara el
-// módulo que lo escribe; el contrato entre los dos es la clave de la tabla.
+// subdominio que lo escribe; la clave es la del catálogo de src/dynamodb/keys.ts.
 const CLINIC_ITEM_TYPE = "CLINIC";
 
 interface ClinicOrganizationItem {
@@ -21,7 +22,7 @@ export class DynamoDBClinicOrganizations implements IClinicOrganizations {
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.tableName,
-        Key: { PK: `CLINIC#${clinicId}`, SK: "!" },
+        Key: { PK: clinicPk(clinicId), SK: NO_SORT_KEY },
         ProjectionExpression: "#ItemType, #OrganizationId",
         ExpressionAttributeNames: {
           "#ItemType": "ItemType",

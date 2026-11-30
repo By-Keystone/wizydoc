@@ -1,4 +1,5 @@
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import { NO_SORT_KEY, signUpCodePk } from "../../../../../dynamodb/keys";
 import {
   type DynamoDBDocumentClient,
   PutCommand,
@@ -16,7 +17,6 @@ import type { EmailVO } from "../../../domain/value-objects/email.vo";
 import { toEpochSeconds } from "../../../../../dynamodb/epoch-seconds";
 import { isLostRace } from "../../../../../dynamodb/lost-race";
 import { fromSignUpCodeToDynamo } from "./sign-up-code.mappers";
-import { signUpCodePk, signUpCodeSk } from "./sign-up-code.schema";
 import { fromSignUpVerificationTokenToDynamo } from "./sign-up-verification-token.mappers";
 
 const ONLY_IF_NOT_REQUESTED_RECENTLY =
@@ -111,6 +111,6 @@ export class SignUpCodeRepository implements ISignUpCodeRepository {
   }
 
   private codeKey(email: EmailVO) {
-    return { PK: signUpCodePk(email), SK: signUpCodeSk() };
+    return { PK: signUpCodePk(email), SK: NO_SORT_KEY };
   }
 }

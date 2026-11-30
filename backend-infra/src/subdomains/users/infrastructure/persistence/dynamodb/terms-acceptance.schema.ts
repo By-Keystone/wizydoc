@@ -1,11 +1,10 @@
-type PK = `USER#${string}`;
-type SK = `TERMS_ACCEPTANCE#${string}`;
+import type { TermsAcceptanceSk, UserPk } from "../../../../../dynamodb/keys";
 
 export const TERMS_ACCEPTANCE_ITEM_TYPE = "TERMS_ACCEPTANCE";
 
 export interface TermsAcceptanceDynamoDBSchema {
-  PK: PK;
-  SK: SK;
+  PK: UserPk;
+  SK: TermsAcceptanceSk;
   ItemType: typeof TERMS_ACCEPTANCE_ITEM_TYPE;
   Email: string;
   TermsVersion: string;
@@ -16,6 +15,3 @@ export interface TermsAcceptanceDynamoDBSchema {
   UserAgent?: string;
   Source: string;
 }
-
-export const termsAcceptanceSk = (acceptedAt: Date): SK =>
-  `TERMS_ACCEPTANCE#${acceptedAt.toISOString()}`;

@@ -3,6 +3,7 @@ import {
   QueryCommand,
   type QueryCommandOutput,
 } from "@aws-sdk/lib-dynamodb";
+import { userCognitoGsi2Pk, userPk } from "../../../../dynamodb/keys";
 import type {
   ISessionRepository,
   UserWithMemberships,
@@ -14,10 +15,8 @@ import {
 } from "./membership.schema";
 import { fromDynamoToSessionUser } from "./session-user.mappers";
 import {
-  cognitoGsi2pk,
   type SessionUserDynamoDBSchema,
   USER_ITEM_TYPE,
-  userPk,
 } from "./session-user.schema";
 
 const PARTITION_READ_ATTRIBUTES = [
@@ -100,7 +99,7 @@ export class SessionRepository implements ISessionRepository {
         IndexName: "GSI2",
         KeyConditionExpression: "#GSI2PK = :gsi2pk",
         ProjectionExpression: "#ItemType, #Id",
-        ExpressionAttributeValues: { ":gsi2pk": cognitoGsi2pk(cognitoSub) },
+        ExpressionAttributeValues: { ":gsi2pk": userCognitoGsi2Pk(cognitoSub) },
         ExpressionAttributeNames: {
           "#GSI2PK": "GSI2PK",
           "#ItemType": "ItemType",

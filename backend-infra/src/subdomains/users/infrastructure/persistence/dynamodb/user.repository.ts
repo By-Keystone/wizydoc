@@ -12,14 +12,16 @@ import type { TermsAcceptance } from "../../../domain/terms-acceptance.entity";
 import type { User } from "../../../domain/user.entity";
 import type { EmailVO } from "../../../domain/value-objects/email.vo";
 import { fromAccountToDynamo } from "./account.mappers";
-import { isLostRace } from "../../../../../dynamodb/lost-race";
 import {
+  NO_SORT_KEY,
   signUpVerificationTokenPk,
-  signUpVerificationTokenSk,
-} from "./sign-up-verification-token.schema";
+  userCognitoGsi2Pk,
+  userEmailGsi1Pk,
+} from "../../../../../dynamodb/keys";
+import { isLostRace } from "../../../../../dynamodb/lost-race";
 import { fromTermsAcceptanceToDynamo } from "./terms-acceptance.mappers";
 import { fromDomainToDynamo } from "./user.mappers";
-import { gsi1pk, gsi2pk, USER_ITEM_TYPE } from "./user.schema";
+import { USER_ITEM_TYPE } from "./user.schema";
 
 const ONLY_IF_NEW = "attribute_not_exists(PK)";
 const ONLY_IF_VERIFICATION_IS_VALID =
@@ -62,7 +64,7 @@ export class UserRepository implements IUserRepository {
                 TableName: this.tableName,
                 Key: {
                   PK: signUpVerificationTokenPk(tokenHash),
-                  SK: signUpVerificationTokenSk(),
+                  SK: NO_SORT_KEY,
                 },
                 ConditionExpression: ONLY_IF_VERIFICATION_IS_VALID,
                 ExpressionAttributeValues: {
@@ -88,7 +90,7 @@ export class UserRepository implements IUserRepository {
         IndexName: "GSI1",
         KeyConditionExpression: "#GSI1PK = :gsi1pk",
         ProjectionExpression: "#ItemType",
-        ExpressionAttributeValues: { ":gsi1pk": gsi1pk(email) },
+        ExpressionAttributeValues: { ":gsi1pk": userEmailGsi1Pk(email) },
         ExpressionAttributeNames: {
           "#GSI1PK": "GSI1PK",
           "#ItemType": "ItemType",
@@ -107,7 +109,7 @@ export class UserRepository implements IUserRepository {
         IndexName: "GSI2",
         KeyConditionExpression: "#GSI2PK = :gsi2pk",
         ProjectionExpression: "#ItemType, #Confirmed",
-        ExpressionAttributeValues: { ":gsi2pk": gsi2pk(cognitoSub) },
+        ExpressionAttributeValues: { ":gsi2pk": userCognitoGsi2Pk(cognitoSub) },
         ExpressionAttributeNames: {
           "#GSI2PK": "GSI2PK",
           "#ItemType": "ItemType",

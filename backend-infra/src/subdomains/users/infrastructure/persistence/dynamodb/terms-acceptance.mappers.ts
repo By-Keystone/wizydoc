@@ -1,15 +1,14 @@
 import type { TermsAcceptance } from "../../../domain/terms-acceptance.entity";
+import { termsAcceptanceSk, userPk } from "../../../../../dynamodb/keys";
 import {
   TERMS_ACCEPTANCE_ITEM_TYPE,
   type TermsAcceptanceDynamoDBSchema,
-  termsAcceptanceSk,
 } from "./terms-acceptance.schema";
-import { pk } from "./user.schema";
 
 export const fromTermsAcceptanceToDynamo = (
   termsAcceptance: TermsAcceptance,
 ): TermsAcceptanceDynamoDBSchema => ({
-  PK: pk(termsAcceptance.userId),
+  PK: userPk(termsAcceptance.userId),
   SK: termsAcceptanceSk(termsAcceptance.acceptedAt),
   ItemType: TERMS_ACCEPTANCE_ITEM_TYPE,
   Email: termsAcceptance.email,
