@@ -32,6 +32,7 @@ backend-infra/
 │   ├── authorization/         # la policy, la sesión y el envoltorio de las rutas privadas
 │   ├── http/                  # api-gateway.ts y los mensajes comunes
 │   ├── dynamodb/              # client.ts, conditions.ts y lost-race.ts
+│   ├── idempotency/           # el pedido ya atendido (ver «La idempotencia»)
 │   ├── env.ts, errors.ts, trimmed-text.ts
 │   └── subdomains/
 │       ├── users/             # registro, sesión, perfil, GET /api/me y terminar el onboarding
@@ -84,17 +85,34 @@ marcados.
 | Organización | `organizations` | `ORG#<id>` / `!` | No. |
 | Sede | `organizations` | `CLINIC#<id>` / `!` | No. |
 | Membership | `organizations` | `USER#<userId>` / `MEMBERSHIP#<resourceId>` | No. La lee `authorization`, con su esquema de #164. |
-| **La organización de la cuenta (nuevo)** | `organizations` | `ACCOUNT#<accountId>` / `ORGANIZATION` | `ItemType = ACCOUNT_ORGANIZATION` y `OrganizationId`. Sin índices. |
 | Horario | `doctors` | `USER#<userId>` / `SCHEDULE#<clinicId>` | No. |
+| **Pedido ya atendido (nuevo)** | `src/idempotency/` | `IDEMPOTENCY#<hash>` / `!` | `ItemType = IDEMPOTENCY`, `Response` (el cuerpo de la respuesta: sólo ids) y `DeleteAfter` (el TTL de la tabla, en segundos). Sin índices. |
 
-**El ítem nuevo necesita el visto bueno del humano.** Antes, el paso del
-onboarding impedía crear dos organizaciones. Sin el paso, algo tiene que
-hacerlo de forma atómica: `POST /api/organizations` lo escribe con
-`attribute_not_exists(PK)` en la misma transacción que la organización. Es el
-equivalente en DynamoDB del bloqueo de fila que pide el `AGENTS.md` de la raíz.
-Además, da la organización de la cuenta con un `GetItem`, que usa
-`GET /api/organizations/me`. La alternativa sin ítem nuevo, consultar `GSI1`
-antes de escribir, no es atómica: dos pestañas crearían dos organizaciones.
+### La idempotencia (aprobada por el humano el 30 de noviembre de 2026)
+
+Antes, el paso guardado impedía crear dos organizaciones. Sin el paso, y con
+varias organizaciones por cuenta, lo que hay que impedir es que **el mismo
+pedido** cree dos. Se descartaron dos alternativas:
+- un ítem «la organización de la cuenta», porque impone una sola organización
+  por cuenta;
+- un id que manda la app, porque los ids los genera el backend.
+
+- **La clave sale del contenido y la calcula el backend:** el `SHA-256` del JSON
+  canónico (claves ordenadas) de la ruta, el `accountId`, el `userId` y la
+  entrada ya validada por Zod, es decir, recortada. La app no manda nada extra, y
+  la regla vive en un solo lugar.
+- **Se escribe en la misma transacción que la organización,** con
+  `attribute_not_exists(PK) OR DeleteAfter < :now`. La segunda condición cubre
+  que DynamoDB borra los ítems vencidos con hasta dos días de retraso.
+- **Si la transacción falla por esa condición,** se lee el ítem con
+  `ConsistentRead` y se responde su `Response` con el mismo 201. Si no se ve
+  todavía (los dos pedidos chocaron en vuelo: `TransactionConflict`), responde
+  409.
+- **Vence a las 24 horas.**
+- **No guarda datos personales:** la clave es un hash y `Response`, sólo los ids.
+- **Es genérica:** vive en la raíz de `src/` y no sabe de organizaciones. Cada
+  ruta le pasa su nombre, su entrada validada y la respuesta. La reusará, por
+  ejemplo, reservar una cita.
 
 ## El paso calculado
 
@@ -132,8 +150,8 @@ declaran `onboardingCompleted: false`.
 | `PUT /api/users/me` | `users` | — | `UpdateItem` `USER#*` |
 | `POST /api/users/me/onboarding/complete` | `users` | — | `GetItem` `ACCOUNT#*`, `UpdateItem` `USER#*` |
 | `PUT /api/accounts/me/subscription` | `accounts` | — | `GetItem` y `PutItem` `ACCOUNT#*` |
-| `POST /api/organizations` | `organizations` | — | `GetItem` `ACCOUNT#*`; `PutItem` `ORG#*`, `CLINIC#*`, `USER#*` y `ACCOUNT#*` |
-| `GET /api/organizations/me` | `organizations` | — | `GetItem` `ACCOUNT#*` y `ORG#*`; `Query` de `GSI1` |
+| `POST /api/organizations` | `organizations` | — | `GetItem` `ACCOUNT#*` y `IDEMPOTENCY#*`; `PutItem` `ORG#*`, `CLINIC#*`, `USER#*` y `IDEMPOTENCY#*` |
+| `GET /api/organizations` | `organizations` | — | `GetItem` `ORG#*`; `Query` de `GSI1` (las sedes de cada organización) |
 | `PUT` y `GET /api/clinics/{resourceId}/doctors/me/schedule` | `doctors` | `member: true`, `resourceType: "CLINIC"` | `PutItem` (el `PUT`) o `GetItem` (el `GET`) `USER#*` |
 
 - **Ser el dueño de la cuenta** (el plan y la organización) lo decide el caso de
@@ -155,8 +173,8 @@ sin pruebas ni docs. Los movimientos de la parte 2 son renombres.
 | 3 | **El autorizador y `GET /api/me`** con el paso calculado; la policy con `onboardingCompleted`; el registro deja de escribir `OnboardingStep`. | el autorizador y `/api/me` de #165 | ~320 |
 | 4 | **`PUT /api/users/me`**, con los value objects de nombre, celular y tratamiento. | #167 y #168 | ~250 |
 | 5 | **`PUT /api/accounts/me/subscription`**. | #170 | ~170 |
-| 6 | **Los ítems de `organizations`** (la organización, la sede, las memberships, la organización de la cuenta) y `POST /api/organizations`. | #171 y #172 | ~330 |
-| 7 | **`GET /api/organizations/me`**. | — | ~120 |
+| 6 | **Los ítems de `organizations`** (la organización, la sede y las memberships), la idempotencia de `src/idempotency/` y `POST /api/organizations`. | #171 y #172 | ~380 |
+| 7 | **`GET /api/organizations`**: las organizaciones salen de las memberships `ORGANIZATION` de la partición del usuario, que la policy ya lee. | — | ~120 |
 | 8 | **El horario:** el value object, el ítem y las dos rutas de `doctors`. | #173 y #174 | ~280 |
 | 9 | **`POST /api/users/me/onboarding/complete`**. | — | ~110 |
 
@@ -177,6 +195,5 @@ sin pruebas ni docs. Los movimientos de la parte 2 son renombres.
 - **El bundling con esbuild no lo prueba `pnpm test`.** La parte 2 cambia la
   entrada de cada Lambda (`src/subdomains/<subdominio>/handlers/<nombre>.handler.ts`).
   Se verifica con el despliegue a staging de esa parte, antes de seguir.
-- **El ítem de la organización de la cuenta** espera el visto bueno del humano
-  (ver «Ítems de DynamoDB»). Si no se aprueba, la parte 6 cambia antes de
-  escribirse.
+- **La parte 6 roza las 400 líneas.** Si las pasa, la idempotencia sale en su
+  propia parte, antes de la organización.
