@@ -54,6 +54,9 @@ export interface AuthorizeRequestInput {
 
 export interface AuthorizedRequest {
   user: SessionUser;
+  // Todas las del usuario, como las leyó la policy: así una ruta que las
+  // necesita (GET /api/me, para el paso del onboarding) no las vuelve a leer.
+  memberships: Membership[];
   membership?: Membership;
   directMembership?: Membership;
 }
@@ -96,7 +99,9 @@ export class AuthorizeRequestUseCase {
     if (this.policy.onboardingCompleted && !user.onboardingCompleted) {
       return { kind: "onboarding-incomplete" };
     }
-    if (routeResourceId === undefined) return { kind: "authorized", user };
+    if (routeResourceId === undefined) {
+      return { kind: "authorized", user, memberships };
+    }
     if (!z.ulid().safeParse(routeResourceId).success) {
       return { kind: "resource-not-found" };
     }
@@ -107,7 +112,13 @@ export class AuthorizeRequestUseCase {
     );
     if (!membership) return { kind: "resource-not-found" };
     if (!this.hasAllowedRole(membership)) return { kind: "role-forbidden" };
-    return { kind: "authorized", user, membership, directMembership };
+    return {
+      kind: "authorized",
+      user,
+      memberships,
+      membership,
+      directMembership,
+    };
   }
 
   private hasAllowedRole({ role }: Membership): boolean {

@@ -125,7 +125,6 @@ test("crear la cuenta con un token de verificación vigente crea el usuario conf
     "confirmed",
     "email",
     "id",
-    "onboardingStep",
   ]);
   assert.deepEqual(flow.identityProvider.createdEmails, ["ana@clinica.pe"]);
   assert.deepEqual(flow.identityProvider.passwords, [PASSWORD]);
@@ -135,7 +134,7 @@ test("crear la cuenta con un token de verificación vigente crea el usuario conf
   assert.equal(again.statusCode, 400);
 });
 
-test("crear la cuenta con un token de verificación vigente crea, en la misma transacción, el usuario con AccountId y OnboardingStep = PERSONAL_DATA, y la cuenta con el usuario como dueño, sin nombre y sin plan", async () => {
+test("crear la cuenta con un token de verificación vigente crea, en la misma transacción, el usuario con AccountId y sin paso del onboarding, y la cuenta con el usuario como dueño, sin nombre y sin plan", async () => {
   const flow = confirmationFlow();
   const { token } = verified(flow);
 
@@ -144,7 +143,7 @@ test("crear la cuenta con un token de verificación vigente crea, en la misma tr
   const [user] = flow.users.createdUsers;
   const [account] = flow.users.createdAccounts;
   assert.equal(user.accountId, account.id);
-  assert.equal(user.onboardingStep, "PERSONAL_DATA");
+  assert.equal("onboardingStep" in user, false);
   assert.equal(account.ownerUserId, user.id);
   assert.deepEqual(Object.keys(account).sort(), ["id", "ownerUserId"]);
 });
