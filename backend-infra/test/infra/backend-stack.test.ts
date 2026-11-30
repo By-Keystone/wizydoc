@@ -179,6 +179,11 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
   });
   assert.deepEqual(accessByAction(template, "MeFunction"), {
     "dynamodb:Query": ["USER#*", "ACCOUNT#*"],
+    "dynamodb:GetItem": ["USER#*"],
+  });
+  assert.deepEqual(accessByAction(template, "UpdateProfileFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:UpdateItem": ["USER#*"],
   });
   const meStatements = policyFor(template, "MeFunction");
   for (const forbidden of [
@@ -417,6 +422,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "RefreshSessionFunction",
     "SignOutFunction",
     "MeFunction",
+    "UpdateProfileFunction",
   ]) {
     const properties = functionProperties(template, functionName);
     assert.equal(properties.Timeout, 15, functionName);

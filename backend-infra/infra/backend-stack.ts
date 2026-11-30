@@ -67,7 +67,14 @@ const SESSION_ACCESS: TableAccess = { "dynamodb:Query": ["USER#*"] };
 // La policy lee la sede para heredar el rol de su organización.
 const CLINIC_ROUTE_ACCESS: TableAccess = { "dynamodb:GetItem": ["CLINIC#*"] };
 // La cuenta y su plan están en la misma partición: una sola consulta.
-const ME_ACCESS: TableAccess = { "dynamodb:Query": ["ACCOUNT#*"] };
+// Y los datos personales, del ítem del usuario.
+const ME_ACCESS: TableAccess = {
+  "dynamodb:Query": ["ACCOUNT#*"],
+  "dynamodb:GetItem": ["USER#*"],
+};
+const UPDATE_PROFILE_ACCESS: TableAccess = {
+  "dynamodb:UpdateItem": ["USER#*"],
+};
 
 export interface BackendStackProps extends StackProps {
   hostedZoneId: string;
@@ -289,6 +296,23 @@ export class BackendStack extends Stack {
       meFunction,
       { confirmed: false, onboardingCompleted: false },
       ME_ACCESS,
+    );
+
+    const updateProfileFunction = this.subdomainFunction(
+      "users",
+      "UpdateProfileFunction",
+      "update-profile",
+      "Saves the signed-in user's personal data.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me",
+      "PUT",
+      updateProfileFunction,
+      { onboardingCompleted: false },
+      UPDATE_PROFILE_ACCESS,
     );
 
     apiGateway.api.root

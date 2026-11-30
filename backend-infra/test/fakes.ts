@@ -1,4 +1,10 @@
 import type { DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { App } from "aws-cdk-lib";
+import { Template } from "aws-cdk-lib/assertions";
+import { BackendStack } from "../infra/backend-stack";
+import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
+import type { IUserProfiles } from "../src/subdomains/users/domain/repository/user-profile.repository";
+import type { PersonalData } from "../src/subdomains/users/domain/user.entity";
 import type {
   AccountOverview,
   IAccountOverviews,
@@ -524,4 +530,58 @@ export const sequenceClient = (...responses: unknown[]) => {
     },
   } as unknown as DynamoDBDocumentClient;
   return { client, inputs };
+};
+
+// Los datos personales viven en el mismo usuario que InMemoryUsers, así que
+// guardar aquí cambia lo que ven las demás pruebas del flujo.
+export class InMemoryUserProfiles implements IUserProfiles {
+  readonly saved: { userId: string; personalData: PersonalData }[] = [];
+
+  constructor(private readonly users: InMemoryUsers) {}
+
+  async savePersonalData(
+    userId: string,
+    personalData: PersonalData,
+  ): Promise<void> {
+    const user = this.users.users.find(({ id }) => id === userId);
+    if (!user) throw new Error("El usuario no existe.");
+    Object.assign(user, personalData);
+    this.saved.push({ userId, personalData });
+  }
+
+  async findPersonalData(userId: string): Promise<Partial<PersonalData>> {
+    const user = this.users.users.find(({ id }) => id === userId);
+    return {
+      givenName: user?.givenName,
+      familyName: user?.familyName,
+      phone: user?.phone,
+      treatment: user?.treatment,
+    };
+  }
+}
+
+// La policy que la ruta declara en el stack, para probar la ruta con la misma
+// policy que se despliega.
+export const readDeclaredPolicy = (functionName: string): RoutePolicy => {
+  const stack = new BackendStack(
+    new App({ context: { "aws:cdk:bundling-stacks": [] } }),
+    "DeclaredPolicyTest",
+    {
+      env: { account: "111111111111", region: "us-east-2" },
+      hostedZoneId: "Z0000000000000000000",
+      zoneName: "wizydoc.app",
+      apiDomainName: "api.wizydoc.app",
+      frontendUrl: "https://app.wizydoc.app",
+      emailFrom: "WizyDoc <no-reply@wizydoc.app>",
+      termsAcceptanceRequired: false,
+    },
+  );
+  const [routeFunction] = Object.entries(
+    Template.fromStack(stack).findResources("AWS::Lambda::Function"),
+  )
+    .filter(([logicalId]) => logicalId.startsWith(functionName))
+    .map(([, resource]) => resource);
+  return JSON.parse(
+    routeFunction.Properties.Environment.Variables.ROUTE_POLICY,
+  );
 };

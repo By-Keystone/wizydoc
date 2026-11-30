@@ -8,6 +8,7 @@ import {
   type RoutePolicy,
 } from "../../../src/authorization/application/authorize-request.usecase";
 import type { Membership } from "../../../src/authorization/domain/membership.entity";
+import type { PersonalData } from "../../../src/subdomains/users/domain/user.entity";
 import { GetMeUseCase } from "../../../src/subdomains/users/application/get-me.usecase";
 import { handleMe } from "../../../src/subdomains/users/handlers/me.http";
 import {
@@ -15,12 +16,27 @@ import {
   COGNITO_SUB,
   InMemoryAccountOverviews,
   InMemoryClinicOrganizations,
+  InMemoryUserProfiles,
   InMemoryUsers,
   privateEvent,
 } from "../../fakes";
 
 const OWNER_USER_ID = "01M6MSQWFCK15Q3X04AQEQ0SFY";
 const ORGANIZATION_ID = "01M6MSQWFCK15Q3X04AQEQ0SB0";
+
+const anaData = {
+  givenName: "Ana",
+  familyName: "Pérez",
+  phone: "+51987654321",
+  treatment: null,
+} as unknown as PersonalData;
+
+const adminOf = (accountId: string): Membership => ({
+  resourceId: ORGANIZATION_ID,
+  resourceType: "ORGANIZATION",
+  accountId,
+  role: "ADMIN",
+});
 
 const readDeclaredPolicy = (): RoutePolicy => {
   const stack = new BackendStack(
@@ -53,6 +69,7 @@ const meFlow = ({
   hasPlan = false,
   memberships = [],
   onboardingCompleted = false,
+  personalData,
 }: {
   user?: ReturnType<typeof buildUser>;
   ownerUserId?: string;
@@ -60,7 +77,9 @@ const meFlow = ({
   hasPlan?: boolean;
   memberships?: Membership[];
   onboardingCompleted?: boolean;
+  personalData?: PersonalData;
 } = {}) => {
+  if (personalData) Object.assign(user, personalData);
   const users = new InMemoryUsers([user]);
   users.memberships.set(user.id, memberships);
   if (!onboardingCompleted) users.incompleteOnboarding.add(user.id);
@@ -76,7 +95,7 @@ const meFlow = ({
           new InMemoryClinicOrganizations(),
           declaredPolicy,
         ),
-        getMe: new GetMeUseCase(accounts),
+        getMe: new GetMeUseCase(accounts, new InMemoryUserProfiles(users)),
       }),
   };
 };
@@ -101,22 +120,68 @@ test("GET /api/me con un ID token válido responde 200 con los datos del usuario
   });
 });
 
-test("GET /api/me responde PERSONAL_DATA mientras al usuario le falten los datos personales, aunque su cuenta tenga plan y él sea ADMIN de su organización", async () => {
+test("GET /api/me responde PERSONAL_DATA mientras al usuario le falte el nombre, el apellido o el celular", async () => {
+  for (const missing of ["givenName", "familyName", "phone"] as const) {
+    const user = buildUser();
+    const response = await meFlow({
+      user,
+      personalData: { ...anaData, [missing]: undefined },
+      hasPlan: true,
+      memberships: [adminOf(user.accountId)],
+    }).call();
+
+    assert.equal(JSON.parse(response.body).onboardingStep, "PERSONAL_DATA");
+  }
+});
+
+test("GET /api/me responde PLAN cuando tiene los datos y su cuenta no tiene plan, y CLINIC cuando tiene el plan y no es ADMIN de una organización de su cuenta", async () => {
+  const plan = await meFlow({ personalData: anaData }).call();
+  const clinic = await meFlow({ personalData: anaData, hasPlan: true }).call();
   const user = buildUser();
-  const admin: Membership = {
-    resourceId: ORGANIZATION_ID,
-    resourceType: "ORGANIZATION",
-    accountId: user.accountId,
-    role: "ADMIN",
-  };
+  const adminOfAnotherAccount = await meFlow({
+    user,
+    personalData: anaData,
+    hasPlan: true,
+    memberships: [adminOf("01M6MSQWFCK15Q3X04AQEQ0SC1")],
+  }).call();
+
+  assert.equal(JSON.parse(plan.body).onboardingStep, "PLAN");
+  assert.equal(JSON.parse(clinic.body).onboardingStep, "CLINIC");
+  assert.equal(JSON.parse(adminOfAnotherAccount.body).onboardingStep, "CLINIC");
+});
+
+test("GET /api/me responde SCHEDULE cuando tiene los tres pasos obligatorios y no terminó", async () => {
+  const user = buildUser();
 
   const response = await meFlow({
     user,
+    personalData: anaData,
     hasPlan: true,
-    memberships: [admin],
+    memberships: [adminOf(user.accountId)],
   }).call();
 
-  assert.equal(JSON.parse(response.body).onboardingStep, "PERSONAL_DATA");
+  assert.equal(JSON.parse(response.body).onboardingStep, "SCHEDULE");
+});
+
+test("GET /api/me responde los datos personales que guardó", async () => {
+  const response = await meFlow({
+    personalData: { ...anaData, treatment: "DRA" } as PersonalData,
+  }).call();
+
+  assert.deepEqual(
+    (({ givenName, familyName, phone, treatment }) => ({
+      givenName,
+      familyName,
+      phone,
+      treatment,
+    }))(JSON.parse(response.body)),
+    {
+      givenName: "Ana",
+      familyName: "Pérez",
+      phone: "+51987654321",
+      treatment: "DRA",
+    },
+  );
 });
 
 test("GET /api/me responde COMPLETED cuando tiene OnboardingCompletedAt, aunque después le falte algún dato", async () => {
