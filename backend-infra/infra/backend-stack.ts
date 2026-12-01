@@ -31,6 +31,8 @@ const FUNCTION_TIMEOUT = Duration.seconds(15);
 const FUNCTION_MEMORY_MB = 512;
 const USER_EMAIL_INDEX = "GSI1";
 const USER_COGNITO_SUB_INDEX = "GSI2";
+// También agrupa las sedes de cada organización (`ORG#<id>`).
+const ORGANIZATION_INDEX = "GSI1";
 
 type TableAccess = Partial<
   Record<
@@ -78,6 +80,10 @@ const ME_ACCESS: TableAccess = {
 const CREATE_ORGANIZATION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
   "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
+};
+// El nombre de cada organización; sus sedes salen del índice.
+const LIST_ORGANIZATIONS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ORG#*"],
 };
 // De quién es la cuenta, si ya tiene plan, y el plan nuevo.
 const SET_SUBSCRIPTION_ACCESS: TableAccess = {
@@ -359,6 +365,28 @@ export class BackendStack extends Stack {
       createOrganizationFunction,
       { onboardingCompleted: false },
       CREATE_ORGANIZATION_ACCESS,
+    );
+
+    const listOrganizationsFunction = this.subdomainFunction(
+      "organizations",
+      "ListOrganizationsFunction",
+      "list-organizations",
+      "Lists the signed-in user's organizations with their clinics.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/organizations",
+      "GET",
+      listOrganizationsFunction,
+      { onboardingCompleted: false },
+      LIST_ORGANIZATIONS_ACCESS,
+    );
+    grantIndexQuery(
+      listOrganizationsFunction,
+      database.table,
+      ORGANIZATION_INDEX,
     );
 
     apiGateway.api.root
