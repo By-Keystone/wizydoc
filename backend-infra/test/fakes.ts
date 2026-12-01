@@ -14,6 +14,10 @@ import type {
   CreateOrganizationOutcome,
   IOrganizations,
 } from "../src/subdomains/organizations/domain/repository/organization.repository";
+import type {
+  IOrganizationDirectory,
+  OrganizationWithClinics,
+} from "../src/subdomains/organizations/domain/repository/organization-directory.repository";
 import type { OwnerOrganization } from "../src/subdomains/organizations/domain/organization.entity";
 import type { IUserProfiles } from "../src/subdomains/users/domain/repository/user-profile.repository";
 import type { PersonalData } from "../src/subdomains/users/domain/user.entity";
@@ -649,5 +653,22 @@ export class InMemoryOrganizations
 
   async findResponse(key: string): Promise<Record<string, string> | undefined> {
     return this.responses.get(key);
+  }
+}
+
+export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
+  readonly organizations = new Map<string, OrganizationWithClinics>();
+  readonly requested: string[][] = [];
+  failOnRead = false;
+
+  async findWithClinics(
+    organizationIds: string[],
+  ): Promise<OrganizationWithClinics[]> {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+    this.requested.push(organizationIds);
+    return organizationIds.flatMap((id) => {
+      const organization = this.organizations.get(id);
+      return organization ? [organization] : [];
+    });
   }
 }

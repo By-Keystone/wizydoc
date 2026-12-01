@@ -4,8 +4,17 @@ import {
   TransactionCanceledException,
   TransactionConflictException,
 } from "@aws-sdk/client-dynamodb";
-import type { TransactWriteCommandInput } from "@aws-sdk/lib-dynamodb";
+import type {
+  GetCommandInput,
+  QueryCommandInput,
+  TransactWriteCommandInput,
+} from "@aws-sdk/lib-dynamodb";
 import { createOwnerOrganization } from "../../../src/subdomains/organizations/domain/organization.entity";
+import {
+  fromClinicToDynamo,
+  fromOrganizationToDynamo,
+} from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.mappers";
+import { OrganizationDirectory } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-directory";
 import { OrganizationRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.repository";
 import { capturingClient, sequenceClient } from "../../fakes";
 
@@ -136,4 +145,87 @@ test("cualquier otro error de DynamoDB se propaga", async () => {
     ),
     /Throttling/,
   );
+});
+
+test("las organizaciones se leen con lectura consistente, y sus sedes del índice GSI1 por organización, sin sus miembros", async () => {
+  const { client, inputs } = sequenceClient(
+    { Item: { ItemType: "ORGANIZATION", Name: "Consultorio Ana" } },
+    {
+      Items: [
+        {
+          ItemType: "CLINIC",
+          Id: clinic.id,
+          Name: "Consultorio Ana",
+          Address: "Av. Arequipa 123",
+        },
+        { ItemType: "OTRO", Id: "x", Name: "x", Address: "x" },
+      ],
+    },
+  );
+
+  const organizations = await new OrganizationDirectory(
+    client,
+    "MainTable",
+  ).findWithClinics([organization.id]);
+
+  const [get, query] = inputs as [GetCommandInput, QueryCommandInput];
+  assert.deepEqual(get.Key, { PK: `ORG#${organization.id}`, SK: "!" });
+  assert.equal(get.ConsistentRead, true);
+  assert.equal(query.IndexName, "GSI1");
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":organization": `ORG#${organization.id}`,
+    ":clinic": "CLINIC#",
+  });
+  assert.deepEqual(organizations, [
+    {
+      id: organization.id,
+      name: "Consultorio Ana",
+      clinics: [
+        { id: clinic.id, name: "Consultorio Ana", address: "Av. Arequipa 123" },
+      ],
+    },
+  ]);
+});
+
+test("una organización que no existe se omite de la lista", async () => {
+  const { client } = sequenceClient({}, { Items: [] });
+
+  const organizations = await new OrganizationDirectory(
+    client,
+    "MainTable",
+  ).findWithClinics([organization.id]);
+
+  assert.deepEqual(organizations, []);
+});
+
+test("la lista lee las organizaciones y las sedes con las claves con que se escriben", async () => {
+  const organizationItem = fromOrganizationToDynamo(organization);
+  const clinicItem = fromClinicToDynamo(clinic);
+  const { client, inputs } = sequenceClient(
+    { Item: organizationItem },
+    { Items: [clinicItem] },
+  );
+
+  const [found] = await new OrganizationDirectory(
+    client,
+    "MainTable",
+  ).findWithClinics([organization.id]);
+
+  const [get, query] = inputs as [GetCommandInput, QueryCommandInput];
+  assert.deepEqual(get.Key, {
+    PK: organizationItem.PK,
+    SK: organizationItem.SK,
+  });
+  assert.equal(
+    query.ExpressionAttributeValues?.[":organization"],
+    clinicItem.GSI1PK,
+  );
+  assert.ok(
+    clinicItem.GSI1SK.startsWith(
+      String(query.ExpressionAttributeValues?.[":clinic"]),
+    ),
+  );
+  assert.deepEqual(found?.clinics, [
+    { id: clinic.id, name: clinic.name, address: clinic.address },
+  ]);
 });

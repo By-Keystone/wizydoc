@@ -113,7 +113,7 @@ test("las rutas POST son las del registro y la sesión, y crear una organizació
   }
 });
 
-test("GET /health y GET /api/me son las únicas rutas GET, exigen la clave de platform y no hay ruta comodín", () => {
+test("GET /health, GET /api/me y GET /api/organizations son las únicas rutas GET, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -134,7 +134,7 @@ test("GET /health y GET /api/me son las únicas rutas GET, exigen la clave de pl
         resourcePath(template, Properties.ResourceId.Ref),
       )
       .sort(),
-    ["/api/me", "/health"],
+    ["/api/me", "/api/organizations", "/health"],
   );
   for (const method of getMethods) {
     assert.equal(method.Properties.ApiKeyRequired, true);
@@ -183,6 +183,13 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
     "dynamodb:Query": ["USER#*", "ACCOUNT#*"],
     "dynamodb:GetItem": ["USER#*"],
   });
+  assert.deepEqual(accessByAction(template, "ListOrganizationsFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["ORG#*"],
+  });
+  assert.ok(
+    policyFor(template, "ListOrganizationsFunction").includes("/index/GSI1"),
+  );
   assert.deepEqual(accessByAction(template, "CreateOrganizationFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
@@ -437,6 +444,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "UpdateProfileFunction",
     "SetSubscriptionFunction",
     "CreateOrganizationFunction",
+    "ListOrganizationsFunction",
   ]) {
     const properties = functionProperties(template, functionName);
     assert.equal(properties.Timeout, 15, functionName);
