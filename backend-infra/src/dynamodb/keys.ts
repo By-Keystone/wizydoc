@@ -52,10 +52,23 @@ export type SubscriptionPlanGsi1Pk = `PLAN#${string}`;
 export const subscriptionPlanGsi1Pk = (plan: string): SubscriptionPlanGsi1Pk =>
   `PLAN#${plan}`;
 
-// La sede: la lee `authorization` para heredar el rol de su organización.
+// La organización y sus sedes: las escribe `organizations`. `authorization`
+// lee la sede para heredar el rol de su organización.
+
+export type OrganizationPk = `ORG#${string}`;
+export const organizationPk = (organizationId: string): OrganizationPk =>
+  `ORG#${organizationId}`;
 
 export type ClinicPk = `CLINIC#${string}`;
 export const clinicPk = (clinicId: string): ClinicPk => `CLINIC#${clinicId}`;
+
+/**
+ * GSI1 de una membership: los miembros de una organización o de una sede
+ * (`GSI1PK` es la clave del recurso).
+ */
+export type MemberGsi1Sk = `MEMBER#${string}`;
+export const memberGsi1Sk = (userId: string): MemberGsi1Sk =>
+  `MEMBER#${userId}`;
 
 // El pedido ya atendido: lo escribe `src/idempotency/` en la misma transacción
 // que lo que el pedido crea, y vence solo con `DeleteAfter`.
