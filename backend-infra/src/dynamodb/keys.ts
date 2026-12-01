@@ -57,6 +57,13 @@ export const subscriptionPlanGsi1Pk = (plan: string): SubscriptionPlanGsi1Pk =>
 export type ClinicPk = `CLINIC#${string}`;
 export const clinicPk = (clinicId: string): ClinicPk => `CLINIC#${clinicId}`;
 
+// El pedido ya atendido: lo escribe `src/idempotency/` en la misma transacción
+// que lo que el pedido crea, y vence solo con `DeleteAfter`.
+
+export type IdempotencyPk = `IDEMPOTENCY#${string}`;
+export const idempotencyPk = (key: string): IdempotencyPk =>
+  `IDEMPOTENCY#${key}`;
+
 // El registro: ítems de `users` que vencen solos con `DeleteAfter`.
 
 export type SignUpCodePk = `SIGN_UP_CODE#${string}`;
