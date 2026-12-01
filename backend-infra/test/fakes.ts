@@ -9,6 +9,12 @@ import type {
   Plan,
   Subscription,
 } from "../src/subdomains/accounts/domain/subscription.entity";
+import type { IIdempotentResponses } from "../src/subdomains/organizations/application/ports/idempotent-responses.port";
+import type {
+  CreateOrganizationOutcome,
+  IOrganizations,
+} from "../src/subdomains/organizations/domain/repository/organization.repository";
+import type { OwnerOrganization } from "../src/subdomains/organizations/domain/organization.entity";
 import type { IUserProfiles } from "../src/subdomains/users/domain/repository/user-profile.repository";
 import type { PersonalData } from "../src/subdomains/users/domain/user.entity";
 import type {
@@ -613,5 +619,35 @@ export class InMemorySubscriptions implements ISubscriptions {
 
   async findPlan(accountId: string): Promise<Plan | undefined> {
     return this.subscriptions.get(accountId)?.plan;
+  }
+}
+
+// Reproduce la transacción con su registro del pedido: el mismo pedido no
+// vuelve a crear nada y su respuesta queda guardada.
+export class InMemoryOrganizations
+  implements IOrganizations, IIdempotentResponses
+{
+  readonly created: OwnerOrganization[] = [];
+  readonly responses = new Map<string, Record<string, string>>();
+  inFlight = false;
+  failOnWrite = false;
+
+  async createOwnerOrganization(
+    ownerOrganization: OwnerOrganization,
+    { key }: { key: string; now: Date },
+  ): Promise<CreateOrganizationOutcome> {
+    if (this.failOnWrite) throw new Error("DynamoDB no disponible");
+    if (this.inFlight) return "in-flight";
+    if (this.responses.has(key)) return "repeated";
+    this.responses.set(key, {
+      organizationId: ownerOrganization.organization.id,
+      clinicId: ownerOrganization.clinic.id,
+    });
+    this.created.push(ownerOrganization);
+    return "created";
+  }
+
+  async findResponse(key: string): Promise<Record<string, string> | undefined> {
+    return this.responses.get(key);
   }
 }

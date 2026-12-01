@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GetCommandInput, QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBAccountOwners } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/account-owners";
 import { DynamoDBClinicOrganizations } from "../../../src/authorization/infrastructure/persistence/dynamodb/clinic-organizations";
 import { SessionRepository } from "../../../src/authorization/infrastructure/persistence/dynamodb/session.repository";
 import { createOwnerOrganization } from "../../../src/subdomains/organizations/domain/organization.entity";
@@ -8,6 +9,8 @@ import {
   fromClinicToDynamo,
   fromMembershipToDynamo,
 } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.mappers";
+import { createAccount } from "../../../src/subdomains/users/domain/account.entity";
+import { fromAccountToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/account.mappers";
 import { fromDomainToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user.mappers";
 import { buildUser, COGNITO_SUB, sequenceClient } from "../../fakes";
 
@@ -71,4 +74,19 @@ test("la policy lee la organización de la sede que escribe organizations, con l
   const [get] = inputs as GetCommandInput[];
   assert.deepEqual(get.Key, { PK: clinicItem.PK, SK: clinicItem.SK });
   assert.equal(organizationId, organization.id);
+});
+
+test("organizations lee el dueño de la cuenta que crea users, con la misma clave", async () => {
+  const account = { ...createAccount(), ownerUserId: user.id };
+  const accountItem = fromAccountToDynamo(account);
+  const { client, inputs } = sequenceClient({ Item: accountItem });
+
+  const owner = await new DynamoDBAccountOwners(
+    client,
+    "MainTable",
+  ).findOwnerUserId(account.id);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: accountItem.PK, SK: accountItem.SK });
+  assert.equal(owner, user.id);
 });
