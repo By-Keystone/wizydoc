@@ -70,6 +70,18 @@ export type MemberGsi1Sk = `MEMBER#${string}`;
 export const memberGsi1Sk = (userId: string): MemberGsi1Sk =>
   `MEMBER#${userId}`;
 
+// El horario de un médico en una sede: lo escribe `doctors`, en la partición
+// del médico.
+
+export type ScheduleSk = `SCHEDULE#${string}`;
+export const scheduleSk = (clinicId: string): ScheduleSk =>
+  `SCHEDULE#${clinicId}`;
+
+/** GSI1 de un horario: los horarios de una sede (`GSI1PK` es la sede). */
+export type ScheduleGsi1Sk = `SCHEDULE#${string}`;
+export const scheduleGsi1Sk = (userId: string): ScheduleGsi1Sk =>
+  `SCHEDULE#${userId}`;
+
 // El pedido ya atendido: lo escribe `src/idempotency/` en la misma transacción
 // que lo que el pedido crea, y vence solo con `DeleteAfter`.
 
