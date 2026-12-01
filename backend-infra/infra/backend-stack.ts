@@ -72,6 +72,13 @@ const ME_ACCESS: TableAccess = {
   "dynamodb:Query": ["ACCOUNT#*"],
   "dynamodb:GetItem": ["USER#*"],
 };
+// De quién es la cuenta; la organización, su sede, las memberships del dueño
+// (en su partición) y el registro del pedido, en una transacción; y la
+// respuesta guardada si el pedido se repite.
+const CREATE_ORGANIZATION_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
+  "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
+};
 // De quién es la cuenta, si ya tiene plan, y el plan nuevo.
 const SET_SUBSCRIPTION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*"],
@@ -335,6 +342,23 @@ export class BackendStack extends Stack {
       setSubscriptionFunction,
       { onboardingCompleted: false },
       SET_SUBSCRIPTION_ACCESS,
+    );
+
+    const createOrganizationFunction = this.subdomainFunction(
+      "organizations",
+      "CreateOrganizationFunction",
+      "create-organization",
+      "Creates an organization of the signed-in user's account with its first clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/organizations",
+      "POST",
+      createOrganizationFunction,
+      { onboardingCompleted: false },
+      CREATE_ORGANIZATION_ACCESS,
     );
 
     apiGateway.api.root
