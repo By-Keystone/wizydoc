@@ -3,6 +3,12 @@ import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { BackendStack } from "../infra/backend-stack";
 import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
+import type { IAccountOwners } from "../src/subdomains/accounts/application/ports/account-owners.port";
+import type { ISubscriptions } from "../src/subdomains/accounts/domain/repository/subscription.repository";
+import type {
+  Plan,
+  Subscription,
+} from "../src/subdomains/accounts/domain/subscription.entity";
 import type { IUserProfiles } from "../src/subdomains/users/domain/repository/user-profile.repository";
 import type { PersonalData } from "../src/subdomains/users/domain/user.entity";
 import type {
@@ -585,3 +591,27 @@ export const readDeclaredPolicy = (functionName: string): RoutePolicy => {
     routeFunction.Properties.Environment.Variables.ROUTE_POLICY,
   );
 };
+
+export class InMemoryAccountOwners implements IAccountOwners {
+  readonly owners = new Map<string, string>();
+
+  async findOwnerUserId(accountId: string): Promise<string | undefined> {
+    return this.owners.get(accountId);
+  }
+}
+
+export class InMemorySubscriptions implements ISubscriptions {
+  readonly subscriptions = new Map<string, Subscription>();
+  failOnWrite = false;
+
+  async createIfAbsent(subscription: Subscription): Promise<boolean> {
+    if (this.failOnWrite) throw new Error("DynamoDB no disponible");
+    if (this.subscriptions.has(subscription.accountId)) return false;
+    this.subscriptions.set(subscription.accountId, subscription);
+    return true;
+  }
+
+  async findPlan(accountId: string): Promise<Plan | undefined> {
+    return this.subscriptions.get(accountId)?.plan;
+  }
+}

@@ -47,6 +47,11 @@ export const accountPk = (accountId: string): AccountPk =>
 export const SUBSCRIPTION_SK = "SUBSCRIPTION";
 export type SubscriptionSk = typeof SUBSCRIPTION_SK;
 
+/** GSI1: las cuentas de un plan, para asignar planes a mano en la beta. */
+export type SubscriptionPlanGsi1Pk = `PLAN#${string}`;
+export const subscriptionPlanGsi1Pk = (plan: string): SubscriptionPlanGsi1Pk =>
+  `PLAN#${plan}`;
+
 // La sede: la lee `authorization` para heredar el rol de su organización.
 
 export type ClinicPk = `CLINIC#${string}`;
