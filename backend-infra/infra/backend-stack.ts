@@ -72,6 +72,11 @@ const ME_ACCESS: TableAccess = {
   "dynamodb:Query": ["ACCOUNT#*"],
   "dynamodb:GetItem": ["USER#*"],
 };
+// De quién es la cuenta, si ya tiene plan, y el plan nuevo.
+const SET_SUBSCRIPTION_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*"],
+  "dynamodb:PutItem": ["ACCOUNT#*"],
+};
 const UPDATE_PROFILE_ACCESS: TableAccess = {
   "dynamodb:UpdateItem": ["USER#*"],
 };
@@ -313,6 +318,23 @@ export class BackendStack extends Stack {
       updateProfileFunction,
       { onboardingCompleted: false },
       UPDATE_PROFILE_ACCESS,
+    );
+
+    const setSubscriptionFunction = this.subdomainFunction(
+      "accounts",
+      "SetSubscriptionFunction",
+      "set-subscription",
+      "Saves the plan of the signed-in user's account.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/accounts/me/subscription",
+      "PUT",
+      setSubscriptionFunction,
+      { onboardingCompleted: false },
+      SET_SUBSCRIPTION_ACCESS,
     );
 
     apiGateway.api.root
