@@ -7,6 +7,7 @@ import { requireEnv } from "../../../env";
 import type { PrivateApiGatewayEvent } from "../../../http/api-gateway";
 import { GetMeUseCase } from "../application/get-me.usecase";
 import { DynamoDBAccountOverviews } from "../infrastructure/persistence/dynamodb/account-overviews";
+import { UserProfileRepository } from "../infrastructure/persistence/dynamodb/user-profile.repository";
 import { handleMe } from "./me.http";
 
 const tableName = requireEnv("TABLE_NAME");
@@ -20,6 +21,7 @@ const dependencies = {
   ),
   getMe: new GetMeUseCase(
     new DynamoDBAccountOverviews(documentClient, tableName),
+    new UserProfileRepository(documentClient, tableName),
   ),
 };
 

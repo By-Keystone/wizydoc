@@ -1,5 +1,8 @@
 import type { ULID } from "ulid";
 import type { EmailVO } from "../../../domain/value-objects/email.vo";
+import type { PersonNameVO } from "../../../domain/value-objects/person-name.vo";
+import type { PhoneVO } from "../../../domain/value-objects/phone.vo";
+import type { TreatmentVO } from "../../../domain/value-objects/treatment.vo";
 import type {
   NoSortKey,
   UserCognitoGsi2Pk,
@@ -22,4 +25,9 @@ export interface UsersDynamoDBSchema {
   Confirmed: boolean;
   AccountId: ULID;
   CognitoSub?: string;
+  // «Tus datos»: los guarda PUT /api/users/me, después del registro.
+  GivenName?: PersonNameVO;
+  FamilyName?: PersonNameVO;
+  Phone?: PhoneVO;
+  Treatment?: TreatmentVO | null;
 }
