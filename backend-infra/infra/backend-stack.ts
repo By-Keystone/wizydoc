@@ -81,6 +81,10 @@ const CREATE_ORGANIZATION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
   "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
 };
+// El horario del médico en la sede, en su partición. La policy lee además la
+// sede (CLINIC_ROUTE_ACCESS) para heredar el rol de su organización.
+const SAVE_SCHEDULE_ACCESS: TableAccess = { "dynamodb:PutItem": ["USER#*"] };
+const GET_SCHEDULE_ACCESS: TableAccess = { "dynamodb:GetItem": ["USER#*"] };
 // El nombre de cada organización; sus sedes salen del índice.
 const LIST_ORGANIZATIONS_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ORG#*"],
@@ -387,6 +391,46 @@ export class BackendStack extends Stack {
       listOrganizationsFunction,
       database.table,
       ORGANIZATION_INDEX,
+    );
+
+    // Sólo quien atiende en la sede (membership directa DOCTOR); eso lo
+    // decide el caso de uso, porque la policy cuenta también el rol heredado.
+    const schedulePolicy: RoutePolicy = {
+      onboardingCompleted: false,
+      member: true,
+      resourceType: "CLINIC",
+    };
+    const saveScheduleFunction = this.subdomainFunction(
+      "doctors",
+      "SaveScheduleFunction",
+      "save-schedule",
+      "Saves the signed-in doctor's weekly schedule in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/schedule",
+      "PUT",
+      saveScheduleFunction,
+      schedulePolicy,
+      SAVE_SCHEDULE_ACCESS,
+    );
+    const getScheduleFunction = this.subdomainFunction(
+      "doctors",
+      "GetScheduleFunction",
+      "get-schedule",
+      "Returns the signed-in doctor's weekly schedule in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/schedule",
+      "GET",
+      getScheduleFunction,
+      schedulePolicy,
+      GET_SCHEDULE_ACCESS,
     );
 
     apiGateway.api.root

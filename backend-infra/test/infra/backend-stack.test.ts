@@ -113,7 +113,7 @@ test("las rutas POST son las del registro y la sesión, y crear una organizació
   }
 });
 
-test("GET /health, GET /api/me y GET /api/organizations son las únicas rutas GET, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -134,7 +134,12 @@ test("GET /health, GET /api/me y GET /api/organizations son las únicas rutas GE
         resourcePath(template, Properties.ResourceId.Ref),
       )
       .sort(),
-    ["/api/me", "/api/organizations", "/health"],
+    [
+      "/api/clinics/{resourceId}/doctors/me/schedule",
+      "/api/me",
+      "/api/organizations",
+      "/health",
+    ],
   );
   for (const method of getMethods) {
     assert.equal(method.Properties.ApiKeyRequired, true);
@@ -183,6 +188,21 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
     "dynamodb:Query": ["USER#*", "ACCOUNT#*"],
     "dynamodb:GetItem": ["USER#*"],
   });
+  for (const [functionName, action] of [
+    ["SaveScheduleFunction", "dynamodb:PutItem"],
+    ["GetScheduleFunction", "dynamodb:GetItem"],
+  ] as const) {
+    assert.deepEqual(accessByAction(template, functionName), {
+      "dynamodb:Query": ["USER#*"],
+      "dynamodb:GetItem": [
+        "CLINIC#*",
+        ...(action === "dynamodb:GetItem" ? ["USER#*"] : []),
+      ],
+      ...(action === "dynamodb:PutItem"
+        ? { "dynamodb:PutItem": ["USER#*"] }
+        : {}),
+    });
+  }
   assert.deepEqual(accessByAction(template, "ListOrganizationsFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ORG#*"],
@@ -445,6 +465,8 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "SetSubscriptionFunction",
     "CreateOrganizationFunction",
     "ListOrganizationsFunction",
+    "SaveScheduleFunction",
+    "GetScheduleFunction",
   ]) {
     const properties = functionProperties(template, functionName);
     assert.equal(properties.Timeout, 15, functionName);
