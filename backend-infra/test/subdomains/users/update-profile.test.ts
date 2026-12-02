@@ -73,6 +73,17 @@ test("PUT /api/users/me guarda el nombre, el apellido, el celular con +51 y el t
   }
 });
 
+test("PUT /api/users/me guarda un celular de otro país de Sudamérica en formato internacional", async () => {
+  const { call, user } = profileFlow();
+
+  const response = await call(
+    bodyEvent({ ...validBody, phone: "+57 300 123 4567" }),
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(user.phone, "+573001234567");
+});
+
 test("PUT /api/users/me sin tratamiento guarda null, y guardar otra vez reemplaza los datos", async () => {
   const { call, user } = profileFlow();
   await call();
@@ -86,7 +97,9 @@ test("PUT /api/users/me sin tratamiento guarda null, y guardar otra vez reemplaz
   assert.equal(user.treatment, null);
 });
 
-test("un celular que no es de Perú, o un nombre vacío, responde 400 y no guarda nada", async () => {
+// La spec del onboarding por subdominio decía «que no es de Perú»; desde
+// phone-south-america, un número de fuera de Sudamérica (docs/spec/).
+test("un celular de fuera de Sudamérica, o un nombre vacío, responde 400 y no guarda nada", async () => {
   const invalidBodies = [
     { ...validBody, phone: "+1 415 555 2671" },
     { ...validBody, phone: "" },
@@ -117,9 +130,10 @@ test("el 400 lleva el mensaje del primer campo inválido", async () => {
       "El apellido no puede tener más de 100 caracteres.",
     ],
     [{ phone: "" }, "Escribe tu celular."],
+    [{ phone: "12345" }, "Revisa el número: no es válido para ese país."],
     [
-      { phone: "12345" },
-      "Escribe un celular de 9 dígitos que empiece con 9, o un fijo con su código de ciudad.",
+      { phone: "+1 202 555 0100" },
+      "Por ahora sólo aceptamos números de Sudamérica.",
     ],
     [{ treatment: "PROF" }, "Tratamiento inválido"],
   ];

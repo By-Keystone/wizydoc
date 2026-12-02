@@ -26,6 +26,9 @@ importers:
       constructs:
         specifier: ^10.8.1
         version: 10.8.1
+      libphonenumber-js:
+        specifier: ^1.13.17
+        version: 1.13.17
       ulid:
         specifier: ^3.0.2
         version: 3.0.2
@@ -468,6 +471,9 @@ packages:
 
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
+
+  libphonenumber-js@1.13.17:
+    resolution: {integrity: sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ==}
 
   minimist@1.2.8:
     resolution: {integrity: sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA==}
@@ -947,6 +953,8 @@ snapshots:
     optional: true
 
   isexe@2.0.0: {}
+
+  libphonenumber-js@1.13.17: {}
 
   minimist@1.2.8: {}
 
