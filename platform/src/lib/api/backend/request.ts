@@ -1,0 +1,49 @@
+import { ApiError } from "@/lib/api/errors";
+
+// Sin `server-only` ni `next/headers` a propósito: el middleware también lo
+// usa para renovar la sesión, y ahí no existen. Igual sólo corre en el
+// servidor de platform: la clave de API no puede llegar al navegador.
+
+const FORWARDED_HEADERS = ["x-real-ip", "user-agent"];
+
+// La IP y el agente del navegador, para que los límites por IP del backend
+// cuenten a cada persona y no al servidor de platform.
+export function forwardedHeaders(incoming: Headers): Record<string, string> {
+  const forwarded: Record<string, string> = {};
+  for (const name of FORWARDED_HEADERS) {
+    const value = incoming.get(name);
+    if (value) forwarded[name] = value;
+  }
+  return forwarded;
+}
+
+export interface BackendRequestInit {
+  method?: "GET" | "POST" | "PUT";
+  body?: object;
+  headers?: Record<string, string>;
+}
+
+export async function backendRequest(
+  path: string,
+  { method = "GET", body, headers = {} }: BackendRequestInit = {},
+): Promise<Response> {
+  return fetch(`${process.env.BACKEND_API_URL}${path}`, {
+    method,
+    cache: "no-store",
+    headers: {
+      ...(body && { "content-type": "application/json" }),
+      "x-api-key": process.env.BACKEND_API_KEY ?? "",
+      ...headers,
+    },
+    ...(body && { body: JSON.stringify(body) }),
+  });
+}
+
+// El gateway responde por su cuenta, en inglés, a una clave inválida o al
+// límite de uso; quien muestre el mensaje decide qué hacer con él según el
+// código, como en el registro (D-7 de registro-con-codigo).
+export async function toBackendError(response: Response): Promise<ApiError> {
+  const payload = await response.json().catch(() => null);
+  const message = typeof payload?.message === "string" ? payload.message : "";
+  return new ApiError(response.status, message);
+}
