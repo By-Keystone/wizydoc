@@ -11,4 +11,13 @@ export const usersApi = {
       body: personalData,
       session: true,
     }),
+  /**
+   * Termina el onboarding; repetirlo no cambia nada. Responde 409 con el
+   * paso que falta si falta uno obligatorio.
+   */
+  completeOnboarding: () =>
+    backendFetch("/api/users/me/onboarding/complete", {
+      method: "POST",
+      session: true,
+    }),
 };

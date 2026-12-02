@@ -58,3 +58,16 @@ export async function reachClinicStepServerless(
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByText("Paso 3 de 4").waitFor();
 }
+
+/** Hasta «Tu consultorio» y lo crea; termina en «Tu horario de atención». */
+export async function reachScheduleStepServerless(
+  page: Page,
+  email: string,
+  { address = "Av. José Larco 812, Miraflores" }: { address?: string } = {},
+) {
+  await reachClinicStepServerless(page, email);
+  await page.getByLabel("Dirección", { exact: true }).fill(address);
+  await page.getByLabel("Tu especialidad", { exact: true }).fill("Pediatría");
+  await page.getByRole("button", { name: "Crear mi consultorio" }).click();
+  await page.getByText("Paso 4 de 4").waitFor();
+}

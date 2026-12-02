@@ -19,6 +19,11 @@ const personalDataByEmail = new Map();
 const FAILING_GIVEN_NAME = "Falla";
 const planByEmail = new Map();
 const emailsWithClinic = new Set();
+const scheduleByEmail = new Map();
+const emailsThatFinished = new Set();
+// «Tu consultorio» con esta dirección hace fallar el guardado del horario.
+const FAILING_SCHEDULE_ADDRESS = "FallaHorario";
+const addressByEmail = new Map();
 // «Tu consultorio» con esta especialidad responde 500.
 const FAILING_SPECIALTY = "Falla";
 // Quien guardó este nombre en «Tus datos» recibe 500 al guardar el plan.
@@ -31,7 +36,8 @@ function onboardingStepOf(email) {
   if (!personalDataByEmail.has(email)) return "PERSONAL_DATA";
   if (!planByEmail.has(email)) return "PLAN";
   if (!emailsWithClinic.has(email)) return "CLINIC";
-  return "SCHEDULE";
+  if (!emailsThatFinished.has(email)) return "SCHEDULE";
+  return "COMPLETED";
 }
 const SESSION_EXPIRED_MESSAGE = "Tu sesión venció. Inicia sesión de nuevo.";
 
@@ -120,7 +126,7 @@ const server = createServer(async (request, response) => {
     );
   }
 
-  // Sólo para las pruebas, hasta que exista «Tu consultorio»: marca que la
+  // Sólo para las pruebas, para saltarse «Tu consultorio»: marca que la
   // cuenta de un correo ya tiene consultorio.
   if (request.method === "POST" && url.pathname === "/__clinic") {
     const { email = "" } = await readBody(request);
@@ -300,10 +306,93 @@ const server = createServer(async (request, response) => {
       });
     }
     emailsWithClinic.add(email);
+    addressByEmail.set(email, body.address);
     return sendJson(response, 201, {
       organizationId: `org-${email}`,
       clinicId: `clinic-${email}`,
     });
+  }
+
+  const schedulePath = /^\/api\/clinics\/([^/]+)\/doctors\/me\/schedule$/.exec(
+    url.pathname,
+  );
+  const sessionEmail = emailByIdToken.get(request.headers.authorization ?? "");
+
+  if (request.method === "GET" && url.pathname === "/api/organizations") {
+    // Con el método, para no mezclarlo con el POST de «Tu consultorio».
+    requests.push({
+      path: "GET /api/organizations",
+      email: sessionEmail ?? "",
+    });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const organizations = emailsWithClinic.has(sessionEmail)
+      ? [
+          {
+            id: `org-${sessionEmail}`,
+            name: "Consultorio",
+            clinics: [
+              {
+                id: `clinic-${sessionEmail}`,
+                name: "Consultorio",
+                address: addressByEmail.get(sessionEmail) ?? "",
+              },
+            ],
+          },
+        ]
+      : [];
+    return sendJson(response, 200, { organizations });
+  }
+
+  if (schedulePath) {
+    const clinicId = decodeURIComponent(schedulePath[1]);
+    const body = request.method === "PUT" ? await readBody(request) : undefined;
+    requests.push({
+      path: `${request.method} schedule`,
+      email: sessionEmail ?? "",
+      clinicId,
+      body,
+    });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (clinicId !== `clinic-${sessionEmail}`) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    if (request.method === "GET") {
+      return sendJson(response, 200, {
+        weeklySchedule: scheduleByEmail.get(sessionEmail) ?? null,
+      });
+    }
+    if (addressByEmail.get(sessionEmail) === FAILING_SCHEDULE_ADDRESS) {
+      return sendJson(response, 500, {
+        message: "No pudimos guardar tu horario. Intenta de nuevo.",
+      });
+    }
+    scheduleByEmail.set(sessionEmail, body.weeklySchedule);
+    return sendJson(response, 200, { weeklySchedule: body.weeklySchedule });
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/api/users/me/onboarding/complete"
+  ) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const step = onboardingStepOf(sessionEmail);
+    if (step !== "SCHEDULE" && step !== "COMPLETED") {
+      return sendJson(response, 409, {
+        message: "Te falta completar un paso.",
+        onboardingStep: step,
+      });
+    }
+    emailsThatFinished.add(sessionEmail);
+    return sendJson(response, 200, { onboardingStep: "COMPLETED" });
   }
 
   if (request.method === "POST" && url.pathname === "/api/auth/sign-out") {

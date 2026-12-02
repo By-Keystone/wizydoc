@@ -63,12 +63,8 @@ test("con los tres campos, «Crear mi consultorio» crea la organización y llev
   await specialtyField(page).fill("Dermatología");
   await createButton(page).click();
 
-  // Hasta la parte 5, el paso SCHEDULE muestra el formulario de primer-uso,
-  // sin el avance.
-  await expect(page.getByText("Paso 3 de 4")).toBeHidden();
-  await expect(page).toHaveURL(/\/onboarding$/);
   await expect(
-    page.getByRole("heading", { name: "Tu consultorio" }),
+    page.getByRole("heading", { name: "Tu horario de atención" }),
   ).toBeVisible();
   const requests = await clinicRequestsFor(request, email);
   expect(requests).toHaveLength(1);
