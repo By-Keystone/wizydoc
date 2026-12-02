@@ -5,6 +5,7 @@ import type {
   MemberGsi1Sk,
   MembershipSk,
   NoSortKey,
+  OrganizationNameSk,
   OrganizationPk,
   UserPk,
 } from "../../../../../dynamodb/keys";
@@ -16,6 +17,7 @@ import type {
 export const ORGANIZATION_ITEM_TYPE = "ORGANIZATION";
 export const CLINIC_ITEM_TYPE = "CLINIC";
 export const MEMBERSHIP_ITEM_TYPE = "MEMBERSHIP";
+export const ORGANIZATION_NAME_ITEM_TYPE = "ORGANIZATION_NAME";
 
 export interface OrganizationDynamoDBSchema {
   PK: OrganizationPk;
@@ -27,6 +29,15 @@ export interface OrganizationDynamoDBSchema {
   // GSI1: las organizaciones de una cuenta.
   GSI1PK: AccountPk;
   GSI1SK: OrganizationPk;
+}
+
+// En la partición de la cuenta: su existencia es la regla del nombre único.
+export interface OrganizationNameDynamoDBSchema {
+  PK: AccountPk;
+  SK: OrganizationNameSk;
+  ItemType: typeof ORGANIZATION_NAME_ITEM_TYPE;
+  OrganizationId: ULID;
+  Name: string;
 }
 
 export interface ClinicDynamoDBSchema {

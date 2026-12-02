@@ -17,6 +17,7 @@ import {
   NOT_ACCOUNT_OWNER,
   ORGANIZATION_FAILED,
   ORGANIZATION_IN_FLIGHT,
+  ORGANIZATION_NAME_TAKEN,
 } from "./http-messages";
 
 export interface CreateOrganizationHttpDependencies {
@@ -48,6 +49,8 @@ export const handleCreateOrganization = async (
           return messageResponse(HTTP_STATUS.FORBIDDEN, NOT_ACCOUNT_OWNER);
         case "in-flight":
           return messageResponse(HTTP_STATUS.CONFLICT, ORGANIZATION_IN_FLIGHT);
+        case "name-taken":
+          return messageResponse(HTTP_STATUS.CONFLICT, ORGANIZATION_NAME_TAKEN);
         case "created":
           return jsonResponse(HTTP_STATUS.CREATED, {
             organizationId: result.organizationId,

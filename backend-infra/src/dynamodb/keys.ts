@@ -59,6 +59,16 @@ export type OrganizationPk = `ORG#${string}`;
 export const organizationPk = (organizationId: string): OrganizationPk =>
   `ORG#${organizationId}`;
 
+/**
+ * El nombre de una organización, en la partición de su cuenta: que exista
+ * impide crear otra con el mismo nombre en la cuenta. La clave lleva el nombre
+ * normalizado (`normalizeOrganizationName`).
+ */
+export type OrganizationNameSk = `ORG_NAME#${string}`;
+export const organizationNameSk = (
+  normalizedName: string,
+): OrganizationNameSk => `ORG_NAME#${normalizedName}`;
+
 export type ClinicPk = `CLINIC#${string}`;
 export const clinicPk = (clinicId: string): ClinicPk => `CLINIC#${clinicId}`;
 

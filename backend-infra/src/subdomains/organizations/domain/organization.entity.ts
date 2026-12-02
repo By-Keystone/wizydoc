@@ -85,3 +85,34 @@ export const createOwnerOrganization = (
     ],
   };
 };
+
+/** Lo que crea «Crear organización»: la organización vacía y su `ADMIN`. */
+export interface AccountOrganization {
+  organization: Organization;
+  membership: NewMembership;
+}
+
+export interface CreateAccountOrganizationInput {
+  creatorUserId: ULID;
+  accountId: ULID;
+  name: string;
+}
+
+// Sin sedes: se crean aparte y las limita el plan
+// (docs/spec/workspace-selection/spec.md).
+export const createAccountOrganization = (
+  { creatorUserId, accountId, name }: CreateAccountOrganizationInput,
+  now = new Date(),
+): AccountOrganization => {
+  const organization = { id: ulid(now.getTime()), accountId, name };
+  return {
+    organization,
+    membership: {
+      userId: creatorUserId,
+      resourceId: organization.id,
+      resourceType: "ORGANIZATION",
+      accountId,
+      role: "ADMIN",
+    },
+  };
+};

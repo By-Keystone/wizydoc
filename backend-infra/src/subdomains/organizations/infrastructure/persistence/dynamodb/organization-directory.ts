@@ -5,13 +5,16 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
 import {
+  accountPk,
   clinicPk,
   NO_SORT_KEY,
   organizationPk,
 } from "../../../../../dynamodb/keys";
 import type {
+  ClinicInOrganization,
   ClinicSummary,
   IOrganizationDirectory,
+  OrganizationName,
   OrganizationWithClinics,
 } from "../../../domain/repository/organization-directory.repository";
 import {
@@ -21,9 +24,13 @@ import {
   type OrganizationDynamoDBSchema,
 } from "./organization.schema";
 
-/** GSI1 agrupa bajo `ORG#<id>` las sedes de la organización y sus miembros. */
+/**
+ * GSI1 agrupa bajo `ORG#<id>` las sedes de la organización y sus miembros, y
+ * bajo `ACCOUNT#<id>` las organizaciones de la cuenta.
+ */
 const ORGANIZATION_INDEX = "GSI1";
 const CLINIC_KEY_PREFIX = clinicPk("");
+const ORGANIZATION_KEY_PREFIX = organizationPk("");
 
 export class OrganizationDirectory implements IOrganizationDirectory {
   constructor(
@@ -41,6 +48,68 @@ export class OrganizationDirectory implements IOrganizationDirectory {
       (organization): organization is OrganizationWithClinics =>
         organization !== undefined,
     );
+  }
+
+  async findClinics(clinicIds: ULID[]): Promise<ClinicInOrganization[]> {
+    const found = await Promise.all(
+      clinicIds.map((id) => this.getItem<ClinicDynamoDBSchema>(clinicPk(id))),
+    );
+    return found.flatMap((clinic) =>
+      clinic?.ItemType === CLINIC_ITEM_TYPE
+        ? [
+            {
+              id: clinic.Id,
+              name: clinic.Name,
+              address: clinic.Address,
+              organizationId: clinic.OrganizationId,
+            },
+          ]
+        : [],
+    );
+  }
+
+  async findOrganizationNames(
+    organizationIds: ULID[],
+  ): Promise<OrganizationName[]> {
+    const found = await Promise.all(
+      organizationIds.map((id) =>
+        this.getItem<OrganizationDynamoDBSchema>(organizationPk(id)),
+      ),
+    );
+    return found.flatMap((organization) =>
+      organization?.ItemType === ORGANIZATION_ITEM_TYPE
+        ? [{ id: organization.Id, name: organization.Name }]
+        : [],
+    );
+  }
+
+  async hasOrganizations(accountId: ULID): Promise<boolean> {
+    const { Items = [] } = await this.client.send(
+      new QueryCommand({
+        TableName: this.tableName,
+        IndexName: ORGANIZATION_INDEX,
+        KeyConditionExpression:
+          "#GSI1PK = :account AND begins_with(#GSI1SK, :organization)",
+        ExpressionAttributeNames: { "#GSI1PK": "GSI1PK", "#GSI1SK": "GSI1SK" },
+        ExpressionAttributeValues: {
+          ":account": accountPk(accountId),
+          ":organization": ORGANIZATION_KEY_PREFIX,
+        },
+        Limit: 1,
+      }),
+    );
+    return Items.length > 0;
+  }
+
+  private async getItem<Item>(pk: string): Promise<Item | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: { PK: pk, SK: NO_SORT_KEY },
+        ConsistentRead: true,
+      }),
+    );
+    return Item as Item | undefined;
   }
 
   private async findOne(
