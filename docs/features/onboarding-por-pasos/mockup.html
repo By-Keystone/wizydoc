@@ -23,6 +23,7 @@
   }
   button, input, select { font: inherit; }
   :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
   /* ---------- Barra del prototipo (no es parte de la app) ---------- */
   .proto { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 100vh; }
@@ -66,6 +67,16 @@
   .btn[disabled] { opacity: .6; cursor: default; }
   .foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid #f3f4f6; font-size: 13px; color: var(--gray); text-align: center; overflow-wrap: anywhere; }
   .foot button { border: 0; background: none; color: var(--teal); font-weight: 500; cursor: pointer; padding: 8px 2px; }
+  .plans { border: 0; margin: 0 0 14px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .plan { display: flex; gap: 10px; align-items: flex-start; border: 1px solid #d1d5db; border-radius: 12px; padding: 12px; cursor: pointer; }
+  .plan input { margin-top: 3px; accent-color: var(--teal); }
+  .plan:has(input:checked) { border-color: var(--teal); background: rgba(12,126,117,.06); box-shadow: 0 0 0 1px var(--teal); }
+  .plan:has(input:disabled) { cursor: default; opacity: .55; }
+  .plan-name { font-weight: 600; font-size: 15px; }
+  .plan-price { font-size: 14px; color: var(--ink); }
+  .plan-limits { font-size: 13px; color: var(--gray); }
+  .beta { font-size: 13px; color: var(--gray); background: var(--surface); border-radius: 8px; padding: 8px 12px; margin: 0 0 14px; }
+  .btn-secondary { width: 100%; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 600; padding: 10px; cursor: pointer; margin-top: 8px; }
   .next { text-align: center; padding: 30px 6px; }
   .next p { color: var(--gray); font-size: 14px; }
 
@@ -75,11 +86,11 @@
 <body>
 <div class="proto">
   <aside class="panel" aria-label="Controles del prototipo">
-    <h1>Onboarding · Paso 1, «Tus datos»</h1>
-    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, parte 2 (el paso 1). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
+    <h1>Onboarding · Pasos 1 y 2</h1>
+    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, partes 2 y 3 (pasos 1 y 2). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
 
     <h2>Respuesta del backend al pulsar «Continuar»</h2>
-    <label><input type="radio" name="backend" value="ok" checked> 200: guarda y pasa a «Tu plan»</label>
+    <label><input type="radio" name="backend" value="ok" checked> 200: guarda y pasa al paso siguiente</label>
     <label><input type="radio" name="backend" value="fail"> 500 o sin red</label>
 
     <h2>Atajos</h2>
@@ -93,6 +104,8 @@
         <li>Errores bajo cada campo, con los textos del backend (D-4).</li>
         <li>El correo va en el pie, con «Cerrar sesión» (D-6).</li>
         <li>Nada coral en el onboarding (decisión de primer-uso).</li>
+        <li>«Tu plan»: los cuatro planes uno debajo del otro, Gratis elegido y los de pago deshabilitados, con el aviso de la beta (D-8).</li>
+        <li>«Atrás» vuelve a «Tus datos» con lo guardado (D-10).</li>
       </ul>
     </div>
   </aside>
@@ -154,16 +167,39 @@
             <button class="btn" id="submit" type="submit">Continuar</button>
           </form>
 
-          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" id="signout">Cerrar sesión</button></div>
+          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
         </div>
 
-        <div class="card next" id="step2" hidden>
-          <div class="progress" style="text-align:left">
+        <div class="card" id="step2" hidden>
+          <div class="progress">
             <div class="progress-label">Paso 2 de 4</div>
             <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span></span><span></span></div>
           </div>
-          <h1 style="text-align:left">Tu plan</h1>
-          <p>(Se diseña en la parte 3.)</p>
+          <h1>Tu plan</h1>
+          <p class="desc">Ningún plan limita médicos. Cambian las citas al mes y las sedes.</p>
+          <form id="plan-form">
+            <fieldset class="plans">
+              <legend class="sr-only">Plan</legend>
+              <label class="plan"><input type="radio" name="plan" value="FREE" checked><span><span class="plan-name">Gratis</span><br><span class="plan-price">S/ 0</span><br><span class="plan-limits">10 citas al mes · 1 sede</span></span></label>
+              <label class="plan"><input type="radio" name="plan" value="CONSULTORIO" disabled><span><span class="plan-name">Consultorio</span><br><span class="plan-price">S/ 79 al mes</span><br><span class="plan-limits">150 citas al mes · 1 sede</span></span></label>
+              <label class="plan"><input type="radio" name="plan" value="CLINICA" disabled><span><span class="plan-name">Clínica</span><br><span class="plan-price">S/ 199 al mes</span><br><span class="plan-limits">600 citas al mes · 3 sedes</span></span></label>
+              <label class="plan"><input type="radio" name="plan" value="RED" disabled><span><span class="plan-name">Red</span><br><span class="plan-price">A medida</span><br><span class="plan-limits">Citas y sedes a medida</span></span></label>
+            </fieldset>
+            <p class="beta">Durante la beta, todas las cuentas empiezan en Gratis y los planes de pago se activan a pedido.</p>
+            <div class="alert" role="alert" id="plan-error" hidden>No pudimos guardar tu plan. Intenta de nuevo.</div>
+            <button class="btn" id="plan-submit" type="submit">Continuar</button>
+            <button class="btn-secondary" id="plan-back" type="button">Atrás</button>
+          </form>
+          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
+        </div>
+
+        <div class="card next" id="step3" hidden>
+          <div class="progress" style="text-align:left">
+            <div class="progress-label">Paso 3 de 4</div>
+            <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span class="done"></span><span></span></div>
+          </div>
+          <h1 style="text-align:left">Tu consultorio</h1>
+          <p>(Se diseña en la parte 4.)</p>
           <button class="btn" type="button" id="back">Volver al paso 1 del prototipo</button>
         </div>
 
@@ -244,17 +280,33 @@
     setTimeout(() => {
       button.disabled = false;
       button.textContent = "Continuar";
-      if (document.querySelector('input[name="backend"]:checked').value === "fail") {
+      if (backendFails()) {
         $("server-error").hidden = false;
         return;
       }
-      $("step1").hidden = true;
-      $("step2").hidden = false;
+      show("step2");
     }, 700);
   });
 
-  $("signout").addEventListener("click", () => { $("step1").hidden = true; $("login").hidden = false; });
-  const restart = () => { $("step1").hidden = false; $("step2").hidden = true; $("login").hidden = true; };
+  const show = (id) => ["step1", "step2", "step3", "login"].forEach((card) => { $(card).hidden = card !== id; });
+  const backendFails = () => document.querySelector('input[name="backend"]:checked').value === "fail";
+  document.querySelectorAll(".signout").forEach((button) => button.addEventListener("click", () => show("login")));
+  // «Atrás» muestra «Tus datos» con lo guardado (D-10): aquí, lo que quedó en los campos.
+  $("plan-back").addEventListener("click", () => show("step1"));
+  $("plan-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    $("plan-error").hidden = true;
+    const button = $("plan-submit");
+    button.disabled = true;
+    button.textContent = "Guardando…";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = "Continuar";
+      if (backendFails()) { $("plan-error").hidden = false; return; }
+      show("step3");
+    }, 700);
+  });
+  const restart = () => show("step1");
   $("back").addEventListener("click", restart);
   $("back2").addEventListener("click", restart);
 </script>

@@ -131,9 +131,109 @@ backend.**
   importar las opciones de ahí; su vista previa sigue leyendo
   `doctorDisplayName` del api, sin cambios.
 
+## Paso 2: «Tu plan»
+
+### Contrato
+
+`PUT /api/accounts/me/subscription`, con la sesión. Cuerpo: `{ "plan": "FREE" }`.
+
+| Código | Qué hace platform |
+| --- | --- |
+| 200 | Vuelve a `/onboarding`, que muestra el paso siguiente (`CLINIC`). También si la cuenta ya tenía Gratis: el backend responde 200 sin cambiar nada. |
+| 400 | Muestra el `message` del backend sobre el botón («Durante la beta, todas las cuentas empiezan en Gratis.»). No debería pasar: la pantalla sólo deja elegir Gratis. |
+| 401 | Lleva a `/login`. |
+| 403 | «No tienes permiso para hacer esto.», el mensaje del backend. Sólo el dueño de la cuenta ve el onboarding (sección 6 del PRD), así que tampoco debería pasar. |
+| Otro (500, sin red) | «No pudimos guardar tu plan. Intenta de nuevo.» |
+
+### Decisiones
+
+**D-8. «Tu plan» muestra los cuatro planes como opciones, uno debajo del otro.**
+- Título «Tu plan»; descripción «Ningún plan limita médicos. Cambian las citas
+  al mes y las sedes.» (PRD 4.3).
+- Cada plan es una opción de un grupo de radio, con su nombre, su precio y sus
+  límites, en una línea por dato:
+
+| Plan | Precio | Límites |
+| --- | --- | --- |
+| Gratis | S/ 0 | 10 citas al mes · 1 sede |
+| Consultorio | S/ 79 al mes | 150 citas al mes · 1 sede |
+| Clínica | S/ 199 al mes | 600 citas al mes · 3 sedes |
+| Red | A medida | Citas y sedes a medida |
+
+- Los datos salen de `PRODUCT.md` («Planes») y van en `lib/plans.ts`, que hoy
+  sólo tiene una etiqueta por plan y no dice las citas de los de pago.
+- Gratis viene elegido. Consultorio, Clínica y Red se ven deshabilitados
+  (`disabled`, con menos contraste), no ocultos: así el médico sabe qué hay
+  después.
+- Debajo de los planes, el aviso de la beta, el mismo texto que hoy tiene «Tu
+  consultorio»: «Durante la beta, todas las cuentas empiezan en Gratis y los
+  planes de pago se activan a pedido.»
+- Nada coral (decisión de primer-uso): la opción elegida va en el verde de la
+  marca.
+
+**D-9. «Continuar» guarda Gratis con una server action.**
+- `lib/actions/onboarding/choose-plan.action.ts` llama a
+  `PUT /api/accounts/me/subscription` con el plan del formulario y hace
+  `redirect("/onboarding")`, como D-5. Valida que el plan sea uno de
+  `PLAN_VALUES`; el backend decide si lo acepta en la beta.
+- El cliente de api va en `lib/api/accounts/index.ts`
+  (`accountsApi.chooseSubscription`).
+
+**D-10. «Atrás» vuelve a «Tus datos» con lo que ya guardó.**
+- «Atrás» es un enlace a `/onboarding?paso=datos`. Con `paso=datos`, la página
+  muestra «Tus datos» aunque el backend diga `PLAN` o `CLINIC`, con los campos
+  llenos con lo guardado. Al guardar, vuelve a `/onboarding` y el backend la
+  lleva otra vez a «Tu plan».
+- `paso=datos` sólo vale antes de crear el consultorio (`PLAN` o `CLINIC`).
+  Con cualquier otro paso se ignora: una vez creado el consultorio, los datos
+  se cambian en «Mi perfil» (PRD 4.1).
+- Para llenar los campos, `Me` gana `phone` y `treatment` (con el api, `null`).
+  `PersonalDataStep` recibe los valores iniciales por props, y `PhoneInput`
+  separa el código del país con `splitPhone`, que ya existe.
+- **Se aparta un poco del PRD** («vuelve al paso anterior sin perder lo
+  escrito»): en «Tu plan» no hay nada escrito que perder, y lo de «Tus datos»
+  ya está guardado. Lo que se ve al volver es lo guardado, no lo que se
+  hubiera escrito sin guardar.
+- Botones: «Continuar» a lo ancho y, debajo, «Atrás» como botón secundario a
+  lo ancho. En el celular, los dos al alcance del pulgar.
+
+**D-11. La parte suma el paso 2 a la elección de pantalla (D-1):** `PLAN` →
+«Tu plan», con «Paso 2 de 4».
+
+### Archivos de la parte 3
+
+- `platform/src/lib/plans.ts`: nombre, precio y límites de cada plan.
+- `platform/src/app/(auth)/onboarding/page.tsx`: D-10 y D-11.
+- `platform/src/app/(auth)/onboarding/steps/plan-step.tsx` (nuevo).
+- `platform/src/app/(auth)/onboarding/steps/personal-data-step.tsx`: valores
+  iniciales.
+- `platform/src/lib/actions/onboarding/choose-plan.action.ts` (nuevo).
+- `platform/src/lib/api/accounts/index.ts` (nuevo).
+- `platform/src/lib/auth/me.ts` y `platform/src/lib/api/me/index.ts`: `phone`
+  y `treatment`.
+- Pruebas: `e2e/support/fake-backend.mjs` (suma
+  `PUT /api/accounts/me/subscription` y el paso `CLINIC`) y
+  `e2e/serverless/onboarding-plan.spec.ts` (nuevo).
+
+### Criterios de aceptación del paso 2 (propuesta, los confirma el product-manager)
+
+Con `BACKEND=serverless`:
+
+- [e2e] Después de «Tus datos» se ve «Tu plan» con «Paso 2 de 4» y los cuatro
+  planes, con Gratis elegido y los otros tres deshabilitados.
+- [e2e] «Continuar» guarda Gratis (el backend recibe `{ "plan": "FREE" }`) y
+  lleva al paso siguiente.
+- [e2e] Si el backend falla, muestra «No pudimos guardar tu plan. Intenta de
+  nuevo.» y sigue en «Tu plan».
+- [e2e] «Atrás» muestra «Tus datos» con «Paso 1 de 4» y los datos guardados;
+  al continuar, vuelve a «Tu plan».
+- [e2e] Con el consultorio ya creado, `/onboarding?paso=datos` no muestra «Tus
+  datos».
+- A 375 px los planes van uno debajo del otro, sin desplazamiento horizontal.
+
 ## Fuera de alcance
 
-- Los pasos 2, 3 y 4 y terminar el onboarding: cada uno en su parte.
+- Los pasos 3 y 4 y terminar el onboarding: cada uno en su parte.
 - Invitar: no hay invitaciones en `backend-infra` (sección 5 del PRD).
 - Lo que ve la persona al terminar: el panel todavía no funciona con
   `serverless`. Se decide antes de la parte del paso 4.
@@ -145,7 +245,7 @@ backend.**
 | --- | --- | --- | --- |
 | 1 | Este plan, el mockup del paso 1 y, por decisión del humano el 2 de diciembre, en el mismo PR, **el celular de Sudamérica en `backend-infra`**: la spec `phone-south-america`, `phone.vo.ts` con `libphonenumber-js` (dependencia nueva, aprobada ese día) y sus pruebas, una por criterio. | Lectura y Lavish; `typecheck`, `check` y `test` de `backend-infra`. | ~60 líneas |
 | 2 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
-| 3 | Paso 2, «Tu plan»: su sección del plan y del mockup, y el código. | — | — |
+| 3 | **Paso 2, «Tu plan»:** D-8 a D-11 (ver «Paso 2: «Tu plan»» más arriba). | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~220 líneas |
 | 4 | Paso 3, «Tu consultorio». | — | — |
 | 5 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
 
