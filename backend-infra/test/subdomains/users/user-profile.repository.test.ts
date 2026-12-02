@@ -73,3 +73,23 @@ test("leer los datos personales hace una lectura consistente del usuario y devue
     treatment: undefined,
   });
 });
+
+test("terminar el onboarding guarda la fecha sólo si no estaba, en el ítem del usuario que tiene que existir", async () => {
+  const { client, inputs } = sequenceClient({});
+
+  await new UserProfileRepository(client, "MainTable").completeOnboarding(
+    user.id,
+    new Date("2026-11-30T15:00:00.000Z"),
+  );
+
+  const [update] = inputs as UpdateCommandInput[];
+  assert.deepEqual(update.Key, { PK: userItem.PK, SK: userItem.SK });
+  assert.equal(
+    update.UpdateExpression,
+    "SET #OnboardingCompletedAt = if_not_exists(#OnboardingCompletedAt, :completedAt)",
+  );
+  assert.equal(update.ConditionExpression, "attribute_exists(PK)");
+  assert.deepEqual(update.ExpressionAttributeValues, {
+    ":completedAt": "2026-11-30T15:00:00.000Z",
+  });
+});

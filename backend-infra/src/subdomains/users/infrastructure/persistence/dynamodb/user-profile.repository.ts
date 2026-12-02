@@ -75,4 +75,23 @@ export class UserProfileRepository implements IUserProfiles {
       treatment: Treatment,
     };
   }
+
+  async completeOnboarding(userId: ULID, completedAt: Date): Promise<void> {
+    await this.client.send(
+      new UpdateCommand({
+        TableName: this.tableName,
+        Key: { PK: userPk(userId), SK: NO_SORT_KEY },
+        // Terminar dos veces no cambia la fecha.
+        UpdateExpression:
+          "SET #OnboardingCompletedAt = if_not_exists(#OnboardingCompletedAt, :completedAt)",
+        ConditionExpression: "attribute_exists(PK)",
+        ExpressionAttributeNames: {
+          "#OnboardingCompletedAt": "OnboardingCompletedAt",
+        },
+        ExpressionAttributeValues: {
+          ":completedAt": completedAt.toISOString(),
+        },
+      }),
+    );
+  }
 }

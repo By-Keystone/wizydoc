@@ -94,6 +94,13 @@ const SET_SUBSCRIPTION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*"],
   "dynamodb:PutItem": ["ACCOUNT#*"],
 };
+// Lo mismo que lee GET /api/me para calcular el paso, y la fecha en que
+// terminó, en el ítem del usuario.
+const COMPLETE_ONBOARDING_ACCESS: TableAccess = {
+  "dynamodb:Query": ["ACCOUNT#*"],
+  "dynamodb:GetItem": ["USER#*"],
+  "dynamodb:UpdateItem": ["USER#*"],
+};
 const UPDATE_PROFILE_ACCESS: TableAccess = {
   "dynamodb:UpdateItem": ["USER#*"],
 };
@@ -335,6 +342,23 @@ export class BackendStack extends Stack {
       updateProfileFunction,
       { onboardingCompleted: false },
       UPDATE_PROFILE_ACCESS,
+    );
+
+    const completeOnboardingFunction = this.subdomainFunction(
+      "users",
+      "CompleteOnboardingFunction",
+      "complete-onboarding",
+      "Records that the signed-in user finished the onboarding.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me/onboarding/complete",
+      "POST",
+      completeOnboardingFunction,
+      { onboardingCompleted: false },
+      COMPLETE_ONBOARDING_ACCESS,
     );
 
     const setSubscriptionFunction = this.subdomainFunction(

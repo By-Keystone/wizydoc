@@ -10,6 +10,7 @@ import {
 import type { Membership } from "../../../src/authorization/domain/membership.entity";
 import type { PersonalData } from "../../../src/subdomains/users/domain/user.entity";
 import { GetMeUseCase } from "../../../src/subdomains/users/application/get-me.usecase";
+import { OnboardingProgressReader } from "../../../src/subdomains/users/application/onboarding-progress";
 import { handleMe } from "../../../src/subdomains/users/handlers/me.http";
 import {
   buildUser,
@@ -95,7 +96,12 @@ const meFlow = ({
           new InMemoryClinicOrganizations(),
           declaredPolicy,
         ),
-        getMe: new GetMeUseCase(accounts, new InMemoryUserProfiles(users)),
+        getMe: new GetMeUseCase(
+          new OnboardingProgressReader(
+            accounts,
+            new InMemoryUserProfiles(users),
+          ),
+        ),
       }),
   };
 };
