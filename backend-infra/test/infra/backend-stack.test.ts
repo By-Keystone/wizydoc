@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, y crear una organización, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización y terminar el onboarding, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -88,6 +88,7 @@ test("las rutas POST son las del registro y la sesión, y crear una organizació
     "/api/auth/sign-up/confirm",
     "/api/auth/token/refresh",
     "/api/organizations",
+    "/api/users/me/onboarding/complete",
   ]);
   const lambdaByPath: Record<string, string> = {
     "/api/auth/sign-in": "SignInFunction",
@@ -97,6 +98,7 @@ test("las rutas POST son las del registro y la sesión, y crear una organizació
     "/api/auth/sign-up/confirm": "ConfirmSignUpFunction",
     "/api/auth/token/refresh": "RefreshSessionFunction",
     "/api/organizations": "CreateOrganizationFunction",
+    "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
   };
   for (const { Properties } of postMethods) {
     const functionName =
@@ -219,6 +221,11 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ACCOUNT#*"],
     "dynamodb:PutItem": ["ACCOUNT#*"],
+  });
+  assert.deepEqual(accessByAction(template, "CompleteOnboardingFunction"), {
+    "dynamodb:Query": ["USER#*", "ACCOUNT#*"],
+    "dynamodb:GetItem": ["USER#*"],
+    "dynamodb:UpdateItem": ["USER#*"],
   });
   assert.deepEqual(accessByAction(template, "UpdateProfileFunction"), {
     "dynamodb:Query": ["USER#*"],
@@ -467,6 +474,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "ListOrganizationsFunction",
     "SaveScheduleFunction",
     "GetScheduleFunction",
+    "CompleteOnboardingFunction",
   ]) {
     const properties = functionProperties(template, functionName);
     assert.equal(properties.Timeout, 15, functionName);

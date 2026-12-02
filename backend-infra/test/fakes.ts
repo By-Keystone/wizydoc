@@ -568,6 +568,16 @@ export class InMemoryUserProfiles implements IUserProfiles {
     this.saved.push({ userId, personalData });
   }
 
+  readonly completedAt = new Map<string, Date>();
+
+  // Igual que el ítem real: la primera fecha se conserva, y la sesión pasa a
+  // ver el onboarding terminado.
+  async completeOnboarding(userId: string, completedAt: Date): Promise<void> {
+    if (!this.completedAt.has(userId))
+      this.completedAt.set(userId, completedAt);
+    this.users.incompleteOnboarding.delete(userId);
+  }
+
   async findPersonalData(userId: string): Promise<Partial<PersonalData>> {
     const user = this.users.users.find(({ id }) => id === userId);
     return {

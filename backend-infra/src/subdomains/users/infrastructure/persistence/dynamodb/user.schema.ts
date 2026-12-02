@@ -30,4 +30,7 @@ export interface UsersDynamoDBSchema {
   FamilyName?: PersonNameVO;
   Phone?: PhoneVO;
   Treatment?: TreatmentVO | null;
+  // Cuándo terminó el onboarding: el único dato del onboarding que se guarda.
+  // Lo lee la policy (`authorization`).
+  OnboardingCompletedAt?: string;
 }

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import type {
+  QueryCommandInput,
+  UpdateCommandInput,
+} from "@aws-sdk/lib-dynamodb";
 import { SessionRepository } from "../../src/authorization/infrastructure/persistence/dynamodb/session.repository";
+import { UserProfileRepository } from "../../src/subdomains/users/infrastructure/persistence/dynamodb/user-profile.repository";
 import { fromDomainToDynamo } from "../../src/subdomains/users/infrastructure/persistence/dynamodb/user.mappers";
 import { buildUser, COGNITO_SUB, sequenceClient } from "../fakes";
 
@@ -34,11 +38,36 @@ test("authorization lee el usuario de la sesión con las claves y los atributos 
       email: user.email,
       confirmed: user.confirmed,
       accountId: user.accountId,
-      // `users` todavía no escribe OnboardingCompletedAt: llega con la ruta
-      // de terminar el onboarding, que extiende esta prueba.
+      // Recién registrado: todavía no terminó el onboarding.
       onboardingCompleted: false,
       cognitoSub: user.cognitoSub,
     },
     memberships: [],
   });
+});
+
+test("authorization ve terminado el onboarding cuando users guarda OnboardingCompletedAt, en el mismo ítem", async () => {
+  const user = buildUser();
+  const userItem = fromDomainToDynamo(user);
+  const written = sequenceClient({});
+  await new UserProfileRepository(
+    written.client,
+    "MainTable",
+  ).completeOnboarding(user.id, new Date("2026-11-30T15:00:00.000Z"));
+  const [update] = written.inputs as UpdateCommandInput[];
+  const attribute = Object.values(update.ExpressionAttributeNames ?? {})[0];
+  assert.deepEqual(update.Key, { PK: userItem.PK, SK: userItem.SK });
+
+  const { client } = sequenceClient(
+    { Items: [{ ItemType: userItem.ItemType, Id: userItem.Id }] },
+    {
+      Items: [{ ...userItem, [String(attribute)]: "2026-11-30T15:00:00.000Z" }],
+    },
+  );
+  const session = await new SessionRepository(
+    client,
+    "MainTable",
+  ).findByCognitoSubWithMemberships(COGNITO_SUB);
+
+  assert.equal(session?.user.onboardingCompleted, true);
 });

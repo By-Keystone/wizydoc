@@ -13,3 +13,6 @@ export const CONFIRM_SIGN_UP_FAILED =
   "No pudimos crear tu cuenta. Intenta de nuevo.";
 export const PERSONAL_DATA_FAILED =
   "No pudimos guardar tus datos. Intenta de nuevo.";
+export const ONBOARDING_STEP_MISSING = "Te falta completar un paso.";
+export const COMPLETE_ONBOARDING_FAILED =
+  "No pudimos terminar la configuración. Intenta de nuevo.";
