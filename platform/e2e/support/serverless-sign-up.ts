@@ -47,3 +47,14 @@ export async function reachPlanStepServerless(
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await page.getByRole("heading", { name: "Tu plan" }).waitFor();
 }
+
+/** Hasta «Tu plan» y lo guarda; termina en «Tu consultorio». */
+export async function reachClinicStepServerless(
+  page: Page,
+  email: string,
+  options: PersonalDataOptions = {},
+) {
+  await reachPlanStepServerless(page, email, options);
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByText("Paso 3 de 4").waitFor();
+}

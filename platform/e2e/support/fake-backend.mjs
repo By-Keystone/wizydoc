@@ -19,6 +19,8 @@ const personalDataByEmail = new Map();
 const FAILING_GIVEN_NAME = "Falla";
 const planByEmail = new Map();
 const emailsWithClinic = new Set();
+// «Tu consultorio» con esta especialidad responde 500.
+const FAILING_SPECIALTY = "Falla";
 // Quien guardó este nombre en «Tus datos» recibe 500 al guardar el plan.
 const FAILING_PLAN_GIVEN_NAME = "FallaPlan";
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
@@ -283,6 +285,25 @@ const server = createServer(async (request, response) => {
     }
     planByEmail.set(email, body.plan);
     return sendJson(response, 200, { plan: body.plan });
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/organizations") {
+    const email = emailByIdToken.get(request.headers.authorization ?? "");
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: email ?? "", body });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (body.specialty === FAILING_SPECIALTY) {
+      return sendJson(response, 500, {
+        message: "No pudimos crear tu consultorio. Intenta de nuevo.",
+      });
+    }
+    emailsWithClinic.add(email);
+    return sendJson(response, 201, {
+      organizationId: `org-${email}`,
+      clinicId: `clinic-${email}`,
+    });
   }
 
   if (request.method === "POST" && url.pathname === "/api/auth/sign-out") {

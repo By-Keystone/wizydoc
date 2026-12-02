@@ -5,3 +5,6 @@ export const SAVE_PERSONAL_DATA_ERROR =
 
 export const CHOOSE_PLAN_ERROR =
   "No pudimos guardar tu plan. Intenta de nuevo.";
+
+export const CREATE_CLINIC_ERROR =
+  "No pudimos crear tu consultorio. Intenta de nuevo.";
