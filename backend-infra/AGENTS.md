@@ -73,8 +73,9 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 - **Crear algo que no se puede repetir es idempotente por contenido:** la
   transacción suma, al final, el ítem `IDEMPOTENCY#<hash>` de
   `src/idempotency/`, con el hash de la ruta, la cuenta, el usuario y la
-  entrada, que vence a las 24 horas. El mismo pedido dentro de ese plazo
-  responde 409.
+  entrada, que vence a las 24 horas. El mismo pedido dentro de ese plazo no
+  crea nada: si el primero ya terminó, responde lo mismo que entonces; si
+  todavía está en curso, 409.
 
 ## Cognito
 

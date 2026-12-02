@@ -231,9 +231,112 @@ Con `BACKEND=serverless`:
   datos».
 - A 375 px los planes van uno debajo del otro, sin desplazamiento horizontal.
 
+## Paso 3: «Tu consultorio»
+
+### Contrato
+
+`POST /api/organizations`, con la sesión. Cuerpo: `{ name, address, specialty }`.
+
+| Código | Qué hace platform |
+| --- | --- |
+| 201 | Vuelve a `/onboarding`, que muestra el paso siguiente (`SCHEDULE`). Un pedido idéntico dentro de 24 horas también responde 201, con los mismos ids, y no crea otra organización. |
+| 400 | Muestra el `message` del backend sobre el botón. No debería pasar: platform valida antes con las mismas reglas. |
+| 401 | Lleva a `/login`. |
+| 403 | «No tienes permiso para hacer esto.», el mensaje del backend. |
+| 409 | «Tu consultorio ya se está creando.», el mensaje del backend: el mismo pedido llegó dos veces a la vez. |
+| Otro (500, sin red) | «No pudimos crear tu consultorio. Intenta de nuevo.» |
+
+Reglas del backend (`create-organization.usecase.ts`), todas recortadas:
+- `name`: obligatorio, hasta 100. «Escribe el nombre de tu consultorio.» y «El
+  nombre del consultorio no puede tener más de 100 caracteres.».
+- `address`: obligatoria, hasta 200. «Escribe la dirección de tu consultorio.»
+  y «La dirección no puede tener más de 200 caracteres.».
+- `specialty`: obligatoria, hasta 100. «Escribe tu especialidad.» y «La
+  especialidad no puede tener más de 100 caracteres.».
+
+### Decisiones
+
+**D-12. «Tu consultorio» es el formulario de primer-uso, con los cambios del
+PRD (4.4).**
+- Título «Tu consultorio»; descripción «Tus pacientes verán estos datos al
+  reservar.» (ya no dice «Es el último paso»). «Paso 3 de 4».
+- Los tres campos de hoy, con sus etiquetas, placeholders y autocompletado:
+  «Nombre del consultorio» (`organization`), «Dirección» (`street-address`) y
+  «Tu especialidad». Sin el aviso de la beta ni el campo oculto del plan: los
+  dos pasaron a «Tu plan».
+- Botones: «Crear mi consultorio» a lo ancho y, debajo, «Atrás», como en «Tu
+  plan». Mientras crea: «Creando tu consultorio…», con el botón deshabilitado.
+
+**D-13. El nombre del consultorio viene sugerido con el nombre guardado.**
+- Con «Dra.», «Consultorio de la Dra. Ana Pérez»; con «Dr.», «Consultorio del
+  Dr. Juan Pérez»; sin tratamiento, «Consultorio de Ana Pérez». Usa el nombre y
+  el apellido como los guardó.
+- Si la sugerencia pasa de 100 caracteres, el campo queda vacío, con el
+  placeholder de hoy.
+- La sugerencia se arma en el servidor con lo que devuelve `GET /api/me`, así
+  que si vuelve a «Tus datos» y cambia su nombre, se actualiza sola.
+
+**D-14. Lo escrito no se pierde al ir y volver con «Atrás».**
+- El borrador de los tres campos se guarda en `sessionStorage`
+  (`onboarding-clinic-draft`) mientras escribe, y se recupera al volver al
+  paso. Se borra al crear el consultorio.
+- Si el borrador tiene un nombre que el médico editó, se usa ese y no la
+  sugerencia: «salvo que ya la haya editado» (PRD 4.4). Si el nombre del
+  borrador es la sugerencia de antes, se reemplaza por la nueva.
+- `sessionStorage` es de esa pestaña y se borra al cerrarla. La dirección de un
+  consultorio no es un dato de salud ni del paciente.
+- Si `sessionStorage` no está disponible (navegación privada en algunos
+  navegadores), el paso funciona igual, sin borrador.
+
+**D-15. «Atrás» vuelve a «Tu plan».**
+- Es un enlace a `/onboarding?paso=plan`, como D-10: con el paso en `CLINIC`,
+  la página muestra «Tu plan» con Gratis elegido. «Continuar» guarda Gratis
+  otra vez (el backend responde 200 sin cambiar nada) y vuelve aquí.
+- `paso=plan` sólo vale con el paso en `CLINIC`.
+
+**D-16. Crear es una server action, como D-5 y D-9.**
+- `lib/actions/onboarding/create-clinic.action.ts` valida con las reglas de
+  arriba (`lib/onboarding/clinic.ts`), llama a `POST /api/organizations` y hace
+  `redirect("/onboarding")`.
+- El cliente de api va en `lib/api/organizations/index.ts`
+  (`organizationsApi.create`).
+- **Hasta la parte 5, el paso `SCHEDULE` sigue mostrando el formulario de
+  primer-uso**, que con `serverless` no funciona. Producción sale con todas las
+  partes juntas, así que no llega a nadie así.
+
+### Archivos de la parte 4
+
+- `platform/src/app/(auth)/onboarding/page.tsx`: D-15 y el paso `CLINIC`.
+- `platform/src/app/(auth)/onboarding/steps/clinic-step.tsx` (nuevo).
+- `platform/src/lib/onboarding/clinic.ts` (nuevo): el esquema y la sugerencia
+  del nombre.
+- `platform/src/lib/actions/onboarding/create-clinic.action.ts` (nuevo).
+- `platform/src/lib/api/organizations/index.ts` (nuevo).
+- Pruebas: `e2e/support/fake-backend.mjs` (suma `POST /api/organizations`) y
+  `e2e/serverless/onboarding-clinic.spec.ts` (nuevo).
+
+### Criterios de aceptación del paso 3 (propuesta, los confirma el product-manager)
+
+Con `BACKEND=serverless`:
+
+- [e2e] Después de «Tu plan» se ve «Tu consultorio» con «Paso 3 de 4» y el
+  nombre sugerido: «Consultorio de la Dra. Ana Pérez» con «Dra.»,
+  «Consultorio de Ana Pérez» sin tratamiento.
+- [e2e] Con los tres campos, «Crear mi consultorio» crea la organización (el
+  backend recibe `{ name, address, specialty }`) y lleva al paso siguiente.
+- [e2e] Sin dirección o sin especialidad, muestra el mensaje bajo el campo, no
+  llama al backend y conserva lo escrito.
+- [e2e] Si el backend falla, muestra «No pudimos crear tu consultorio. Intenta
+  de nuevo.» y conserva lo escrito.
+- [e2e] «Atrás» lleva a «Tu plan»; al continuar vuelve a «Tu consultorio» con
+  lo que había escrito.
+- [e2e] Si vuelve a «Tus datos» y cambia su nombre sin haber editado la
+  sugerencia, la sugerencia usa el nombre nuevo.
+- Un doble clic en «Crear mi consultorio» crea una sola organización.
+
 ## Fuera de alcance
 
-- Los pasos 3 y 4 y terminar el onboarding: cada uno en su parte.
+- El paso 4 y terminar el onboarding: en su parte.
 - Invitar: no hay invitaciones en `backend-infra` (sección 5 del PRD).
 - Lo que ve la persona al terminar: el panel todavía no funciona con
   `serverless`. Se decide antes de la parte del paso 4.
@@ -246,7 +349,7 @@ Con `BACKEND=serverless`:
 | 1 | Este plan, el mockup del paso 1 y, por decisión del humano el 2 de diciembre, en el mismo PR, **el celular de Sudamérica en `backend-infra`**: la spec `phone-south-america`, `phone.vo.ts` con `libphonenumber-js` (dependencia nueva, aprobada ese día) y sus pruebas, una por criterio. | Lectura y Lavish; `typecheck`, `check` y `test` de `backend-infra`. | ~60 líneas |
 | 2 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
 | 3 | **Paso 2, «Tu plan»:** D-8 a D-11 (ver «Paso 2: «Tu plan»» más arriba). | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~220 líneas |
-| 4 | Paso 3, «Tu consultorio». | — | — |
+| 4 | **Paso 3, «Tu consultorio»:** D-12 a D-16 (ver «Paso 3: «Tu consultorio»» más arriba). | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~260 líneas |
 | 5 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
 
 ### Archivos de la parte 1 en `backend-infra`
