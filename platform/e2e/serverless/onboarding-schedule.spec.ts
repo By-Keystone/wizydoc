@@ -81,12 +81,12 @@ test("con un rango, «Guardar horario» lo guarda en la sede creada, termina y l
   );
   // Como «Entrar» en /select: `/` y `/login` llevan después a esta sede.
   const cookies = await page.context().cookies();
-  const valueOf = (name: string) =>
+  const cookieValue = (name: string) =>
     decodeURIComponent(
       cookies.find((cookie) => cookie.name === name)?.value ?? "",
     );
-  expect(valueOf("resource_id")).toBe(`clinic-${email}`);
-  expect(valueOf("resource_type")).toBe("CLINIC");
+  expect(cookieValue("resource_id")).toBe(`clinic-${email}`);
+  expect(cookieValue("resource_type")).toBe("CLINIC");
   const [saved] = await requestsFor(request, email, "PUT schedule");
   expect(saved.clinicId).toBe(`clinic-${email}`);
   expect(saved.body).toEqual({
