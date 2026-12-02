@@ -17,6 +17,20 @@ const passwordByEmail = new Map();
 const personalDataByEmail = new Map();
 // «Tus datos» con este nombre responde 500, para probar el error del paso.
 const FAILING_GIVEN_NAME = "Falla";
+const planByEmail = new Map();
+const emailsWithClinic = new Set();
+// Quien guardó este nombre en «Tus datos» recibe 500 al guardar el plan.
+const FAILING_PLAN_GIVEN_NAME = "FallaPlan";
+const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
+
+// El paso que calcula backend-infra (`onboardingStepOf`), hasta donde llega
+// este falso backend.
+function onboardingStepOf(email) {
+  if (!personalDataByEmail.has(email)) return "PERSONAL_DATA";
+  if (!planByEmail.has(email)) return "PLAN";
+  if (!emailsWithClinic.has(email)) return "CLINIC";
+  return "SCHEDULE";
+}
 const SESSION_EXPIRED_MESSAGE = "Tu sesión venció. Inicia sesión de nuevo.";
 
 const NO_SESSION_EMAIL_PREFIX = "sinsesion";
@@ -102,6 +116,15 @@ const server = createServer(async (request, response) => {
       200,
       requests.filter((recorded) => recorded.email === email),
     );
+  }
+
+  // Sólo para las pruebas, hasta que exista «Tu consultorio»: marca que la
+  // cuenta de un correo ya tiene consultorio.
+  if (request.method === "POST" && url.pathname === "/__clinic") {
+    const { email = "" } = await readBody(request);
+    emailsWithClinic.add(email);
+    response.writeHead(204);
+    return response.end();
   }
 
   // Sólo para las pruebas: revoca el refresh token de un correo, como si
@@ -240,6 +263,28 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, body);
   }
 
+  if (
+    request.method === "PUT" &&
+    url.pathname === "/api/accounts/me/subscription"
+  ) {
+    const email = emailByIdToken.get(request.headers.authorization ?? "");
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: email ?? "", body });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (personalDataByEmail.get(email)?.givenName === FAILING_PLAN_GIVEN_NAME) {
+      return sendJson(response, 500, {
+        message: "No pudimos guardar tu plan. Intenta de nuevo.",
+      });
+    }
+    if (body.plan !== "FREE") {
+      return sendJson(response, 400, { message: BETA_PLAN_ONLY });
+    }
+    planByEmail.set(email, body.plan);
+    return sendJson(response, 200, { plan: body.plan });
+  }
+
   if (request.method === "POST" && url.pathname === "/api/auth/sign-out") {
     const { refreshToken = "" } = await readBody(request);
     const email = emailByRefreshToken.get(refreshToken) ?? "";
@@ -271,7 +316,7 @@ const server = createServer(async (request, response) => {
       treatment: personalData?.treatment ?? null,
       accountId: `account-${email}`,
       isAccountOwner: true,
-      onboardingStep: personalData ? "PLAN" : "PERSONAL_DATA",
+      onboardingStep: onboardingStepOf(email),
     });
   }
 

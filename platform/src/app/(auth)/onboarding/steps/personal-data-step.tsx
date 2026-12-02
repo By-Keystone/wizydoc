@@ -2,7 +2,7 @@
 
 import { Field, Input, Select } from "@/components/common/form";
 import { Button } from "@/components/ui/button";
-import { PhoneInput } from "@/components/ui/phone-input";
+import { PhoneInput, splitPhone } from "@/components/ui/phone-input";
 import { useFocusFirstInvalid } from "@/hooks/useFocusFirstInvalid";
 import { savePersonalDataAction } from "@/lib/actions/onboarding/save-personal-data.action";
 import { type FieldErrors, fieldError } from "@/lib/actions/types";
@@ -23,18 +23,38 @@ type Fields = {
   phone: string;
 };
 
+export interface SavedPersonalData {
+  treatment: string;
+  givenName: string;
+  familyName: string;
+  phone: string;
+}
+
+const EMPTY: SavedPersonalData = {
+  treatment: "",
+  givenName: "",
+  familyName: "",
+  phone: "",
+};
+
+interface Props {
+  /** Lo ya guardado, al volver con «Atrás» desde «Tu plan» (D-10). */
+  saved?: SavedPersonalData;
+}
+
 /**
  * Paso 1 del onboarding (D-3 de docs/features/onboarding-por-pasos/plan.md).
  * Los campos no son controlados: `onSubmit` evita que React los vacíe tras un
  * error, y el estado sólo alimenta la vista previa.
  */
-export function PersonalDataStep() {
+export function PersonalDataStep({ saved = EMPTY }: Props) {
   const formRef = useRef<HTMLFormElement>(null);
   const [preview, setPreview] = useState({
-    treatment: "",
-    givenName: "",
-    familyName: "",
+    treatment: saved.treatment,
+    givenName: saved.givenName,
+    familyName: saved.familyName,
   });
+  const savedPhone = splitPhone(saved.phone, DEFAULT_PHONE_COUNTRY_CODE);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors<Fields>>();
   const [submitError, setSubmitError] = useState<string>();
   const [isPending, startTransition] = useTransition();
@@ -91,7 +111,7 @@ export function PersonalDataStep() {
           label="Tratamiento"
           name="treatment"
           options={TREATMENT_OPTIONS}
-          defaultValue=""
+          defaultValue={saved.treatment}
           aria-describedby="treatment-help"
         />
         <p id="treatment-help" className="text-xs text-brand-gray">
@@ -101,12 +121,14 @@ export function PersonalDataStep() {
       <Input
         label="Nombre"
         name="givenName"
+        value={saved.givenName}
         autoComplete="given-name"
         error={fieldError(fieldErrors, "givenName")}
       />
       <Input
         label="Apellido"
         name="familyName"
+        value={saved.familyName}
         autoComplete="family-name"
         error={fieldError(fieldErrors, "familyName")}
       />
@@ -122,7 +144,8 @@ export function PersonalDataStep() {
           autoComplete="tel-national"
           placeholder="987 654 321"
           countries={SOUTH_AMERICA_COUNTRIES}
-          defaultCountryCode={DEFAULT_PHONE_COUNTRY_CODE}
+          defaultCountryCode={savedPhone.countryCode}
+          defaultValue={savedPhone.number}
           invalid={!!phoneError}
           aria-describedby={
             phoneError ? "phone-hint phone-error" : "phone-hint"

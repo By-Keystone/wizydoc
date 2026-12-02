@@ -18,6 +18,9 @@ export interface Me {
   onboardingCompleted: boolean;
   /** `null` con el api, que no tiene pasos; el paso calculado con `serverless`. */
   onboardingStep: OnboardingStep | null;
+  /** Para llenar «Tus datos» al volver con «Atrás»; `null` con el api. */
+  phone: string | null;
+  treatment: string | null;
   accountId: string | null;
   isAccountOwner: boolean;
 }
@@ -50,8 +53,11 @@ async function getApiMe(): Promise<Me | null> {
       headers: { cookie },
     });
     if (!response.ok) return null;
-    const me = (await response.json()) as Omit<Me, "onboardingStep">;
-    return { ...me, onboardingStep: null };
+    const me = (await response.json()) as Omit<
+      Me,
+      "onboardingStep" | "phone" | "treatment"
+    >;
+    return { ...me, onboardingStep: null, phone: null, treatment: null };
   } catch {
     return null;
   }
@@ -88,6 +94,8 @@ function toMe(me: BackendMe): Me {
     confirmed: true,
     onboardingCompleted: me.onboardingStep === "COMPLETED",
     onboardingStep: me.onboardingStep,
+    phone: me.phone,
+    treatment: me.treatment,
     accountId: me.accountId,
     isAccountOwner: me.isAccountOwner,
   };
