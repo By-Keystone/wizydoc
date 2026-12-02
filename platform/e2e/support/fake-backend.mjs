@@ -14,6 +14,9 @@ const tokensIssuedByEmail = new Map();
 const emailByIdToken = new Map();
 const emailByRefreshToken = new Map();
 const passwordByEmail = new Map();
+const personalDataByEmail = new Map();
+// «Tus datos» con este nombre responde 500, para probar el error del paso.
+const FAILING_GIVEN_NAME = "Falla";
 const SESSION_EXPIRED_MESSAGE = "Tu sesión venció. Inicia sesión de nuevo.";
 
 const NO_SESSION_EMAIL_PREFIX = "sinsesion";
@@ -221,6 +224,31 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, session);
   }
 
+  if (request.method === "PUT" && url.pathname === "/api/users/me") {
+    const email = emailByIdToken.get(request.headers.authorization ?? "");
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: email ?? "", body });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (body.givenName === FAILING_GIVEN_NAME) {
+      return sendJson(response, 500, {
+        message: "No pudimos guardar tus datos. Intenta de nuevo.",
+      });
+    }
+    personalDataByEmail.set(email, body);
+    return sendJson(response, 200, body);
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/sign-out") {
+    const { refreshToken = "" } = await readBody(request);
+    const email = emailByRefreshToken.get(refreshToken) ?? "";
+    requests.push({ path: url.pathname, email });
+    emailByRefreshToken.delete(refreshToken);
+    response.writeHead(204);
+    return response.end();
+  }
+
   if (request.method === "GET" && url.pathname === "/api/me") {
     // El contrato es el token solo, sin `Bearer`.
     const authorization = request.headers.authorization ?? "";
@@ -233,16 +261,17 @@ const server = createServer(async (request, response) => {
     if (!email) {
       return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
     }
+    const personalData = personalDataByEmail.get(email);
     return sendJson(response, 200, {
       id: `user-${email}`,
       email,
-      givenName: null,
-      familyName: null,
-      phone: null,
-      treatment: null,
+      givenName: personalData?.givenName ?? null,
+      familyName: personalData?.familyName ?? null,
+      phone: personalData?.phone ?? null,
+      treatment: personalData?.treatment ?? null,
       accountId: `account-${email}`,
       isAccountOwner: true,
-      onboardingStep: "PERSONAL_DATA",
+      onboardingStep: personalData ? "PLAN" : "PERSONAL_DATA",
     });
   }
 

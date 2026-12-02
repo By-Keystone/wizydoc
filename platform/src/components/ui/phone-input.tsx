@@ -31,6 +31,13 @@ const compose = (code: string, number: string) => {
   return compact.startsWith("+") ? compact : `${code}${compact}`;
 };
 
+function countryOptions(countries?: readonly string[]) {
+  if (!countries) return COUNTRY_CODES;
+  return countries.flatMap((country) =>
+    COUNTRY_CODES.filter((c) => c.country === country),
+  );
+}
+
 export function splitPhone(phone: string, fallbackCode: string) {
   const compact = phone.replace(/\s/g, "");
   const known = COUNTRY_CODES.filter((c) => compact.startsWith(c.code)).sort(
@@ -56,6 +63,8 @@ interface PhoneInputProps {
   className?: string;
   disabled?: boolean;
   invalid?: boolean;
+  /** Los países que se ofrecen, en ese orden (ISO de dos letras). Sin ella, todos. */
+  countries?: readonly string[];
   "aria-describedby"?: string;
 }
 
@@ -73,6 +82,7 @@ export function PhoneInput({
   className,
   disabled,
   invalid,
+  countries,
   "aria-describedby": describedBy,
 }: PhoneInputProps) {
   const [countryCode, setCountryCode] = useState(defaultCountryCode);
@@ -101,7 +111,7 @@ export function PhoneInput({
           "rounded-l-lg border-r-0 bg-gray-50 px-2 py-2",
         )}
       >
-        {COUNTRY_CODES.map((c) => (
+        {countryOptions(countries).map((c) => (
           <option key={c.country} value={c.code}>
             {c.flag} {c.code}
           </option>
