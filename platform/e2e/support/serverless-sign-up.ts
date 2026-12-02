@@ -17,3 +17,33 @@ export async function signUpServerless(page: Page, email: string) {
   await page.getByRole("button", { name: "Crear cuenta", exact: true }).click();
   await page.waitForURL(/\/onboarding$/);
 }
+
+interface PersonalDataOptions {
+  givenName?: string;
+  treatment?: string;
+  countryCode?: string;
+  phone?: string;
+}
+
+/** Registro y «Tus datos» contra el falso backend; termina en «Tu plan». */
+export async function reachPlanStepServerless(
+  page: Page,
+  email: string,
+  {
+    givenName = "Ana",
+    treatment,
+    countryCode = "+51",
+    phone = "987 654 321",
+  }: PersonalDataOptions = {},
+) {
+  await signUpServerless(page, email);
+  if (treatment) {
+    await page.getByLabel("Tratamiento").selectOption({ label: treatment });
+  }
+  await page.getByLabel("Nombre", { exact: true }).fill(givenName);
+  await page.getByLabel("Apellido", { exact: true }).fill("Pérez");
+  await page.getByLabel("Código de país").selectOption(countryCode);
+  await page.getByLabel("Celular", { exact: true }).fill(phone);
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await page.getByRole("heading", { name: "Tu plan" }).waitFor();
+}
