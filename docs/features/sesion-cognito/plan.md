@@ -109,23 +109,31 @@ la clave, la URL y el formato del token viven en un lugar.
   onboarding por pasos. Esta parte sólo garantiza que se llega y se queda.
 
 **D-5. El login con `serverless` usa una server action, como el registro.**
-- `lib/actions/auth/sign-in.action.ts` (nuevo) llama a `/api/auth/sign-in`,
-  guarda los tokens con `saveCognitoSession` y redirige: a `/onboarding` si el
-  paso no es `COMPLETED`; si no, al `callbackUrl` o a `/`.
+- `lib/actions/session/sign-in.action.ts` (nuevo) llama a `/api/auth/sign-in`,
+  guarda los tokens con `saveCognitoSession` y redirige al `callbackUrl` o a
+  `/`. `/` ya lleva al onboarding o al panel según el paso, así que el login no
+  vuelve a pedir `GET /api/me`.
 - `login-form.tsx` usa esa action con `serverless` y `authClient` sin él.
-- 401 muestra el mensaje del backend. 429 y cualquier otro fallo, mensajes
-  fijos, como en el registro (D-7 de registro-con-codigo).
+- **Los mensajes son los del login de hoy,** para que diga lo mismo con los dos
+  backends: 401 → «El correo o la contraseña no son correctos.», 429 → el de
+  varios intentos seguidos, cualquier otro fallo → el genérico. La action
+  devuelve el motivo y el formulario elige el texto.
 - `(auth)/login/page.tsx`, con `serverless`, decide si ya hay sesión con
   `getMe()` en vez de `getSession()`.
 - **Por qué server action y no `authClient` desde el navegador:** la clave de
   API no puede salir al navegador, y las cookies son `httpOnly`.
 
 **D-6. Cerrar sesión con `serverless`.**
-- `lib/actions/auth/sign-out.action.ts` (nuevo) llama a `/api/auth/sign-out`
-  con el refresh token y borra las tres cookies de la sesión y las de recurso.
+- `lib/actions/session/sign-out.action.ts` (nuevo) llama a `/api/auth/sign-out`
+  con el refresh token y borra las tres cookies de la sesión. Sin `serverless`
+  no hace nada y devuelve `false`, y el navegador cierra la de Better Auth como
+  hoy.
 - Con 500 borra las cookies igual y redirige a `/login`: la persona quiso salir.
   El refresh token puede seguir vigente hasta 15 días; queda como riesgo.
-- `signOutAndClearResource` llama a esa action con `serverless`.
+- `signOutAndClearResource` llama primero a esa action.
+- **Hoy no hay dónde pulsarlo con `serverless`:** «Cerrar sesión» sólo está en
+  el menú del panel, que todavía no funciona con el backend nuevo. Lo usará la
+  UI del onboarding por pasos, y su e2e va con ella.
 
 **D-7. El refresh token dura 15 días.** `REFRESH_TOKEN_LIFETIME_DAYS` pasa de
 30 a 15, la vigencia del app client [spec]. La spec del inicio de sesión lo
@@ -161,7 +169,7 @@ sin pruebas ni docs.
 | --- | --- | --- | --- |
 | 1 | Este plan. | Lectura. | — |
 | 2 | **La sesión:** D-1, D-2, D-3, D-4 y D-7. | e2e de `serverless`: registrarse y quedarse en `/onboarding`; renovación al faltar el ID token; 401 de la renovación lleva a `/login`. `typecheck` y `check`. | ~200 líneas |
-| 3 | **Iniciar y cerrar sesión:** D-5 y D-6. | e2e de `serverless`: login a `/onboarding` o al destino, credenciales malas, cerrar sesión borra las cookies. | ~150 líneas |
+| 3 | **Iniciar y cerrar sesión:** D-5 y D-6. | e2e de `serverless`: login a `/onboarding`, credenciales malas, `/login` con sesión. Cerrar sesión, sólo con `typecheck` (ver D-6). | ~150 líneas |
 
 ### Archivos de la parte 2
 
@@ -178,13 +186,13 @@ sin pruebas ni docs.
 
 ### Archivos de la parte 3
 
-- `platform/src/lib/api/sign-in/` (nuevo).
-- `platform/src/lib/actions/auth/sign-in.action.ts` y `sign-out.action.ts`
+- `platform/src/lib/api/session/` (nuevo): inicio y cierre de sesión.
+- `platform/src/lib/actions/session/sign-in.action.ts` y `sign-out.action.ts`
   (nuevos).
 - `platform/src/app/(auth)/login/login-form.tsx` y `page.tsx`.
 - `platform/src/lib/auth/sign-out.ts`.
-- Pruebas: `e2e/support/fake-backend.mjs` y `e2e/serverless/sign-in.spec.ts`
-  (nuevo).
+- Pruebas: `e2e/support/fake-backend.mjs`, `e2e/support/serverless-sign-up.ts`
+  y `e2e/serverless/sign-in.spec.ts` (nuevos).
 
 ## Criterios de aceptación (propuesta, los confirma el product-manager)
 
@@ -200,9 +208,11 @@ Con `BACKEND=serverless`:
   viajan desde el servidor de platform.
 - `Authorization` lleva el ID token sin `Bearer`.
 - [e2e] Iniciar sesión con datos correctos lleva a `/onboarding` si el paso no es
-  `COMPLETED`, o al destino si lo es.
-- [e2e] Con datos incorrectos muestra «Correo o contraseña incorrectos.» y no
-  deja cookies.
-- [e2e] Cerrar sesión borra las tres cookies y lleva a `/login`.
+  `COMPLETED`.
+- [e2e] Con datos incorrectos muestra «El correo o la contraseña no son
+  correctos.» y no deja cookies.
+- [e2e] Con la sesión iniciada, `/login` no muestra el formulario.
+- Cerrar sesión revoca el refresh token, borra las tres cookies y lleva a
+  `/login`, también si Cognito falla. Su e2e llega con la UI del onboarding.
 - Con `BACKEND` distinto de `serverless`, el login, la sesión y el onboarding
   siguen como hoy (la suite e2e de siempre pasa).
