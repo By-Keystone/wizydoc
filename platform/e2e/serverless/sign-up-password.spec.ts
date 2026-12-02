@@ -14,7 +14,10 @@ const SESSION_COOKIES = [
 const CORRECT_CODE = "482913";
 const PASSWORD = "Consulta-Miraflores-2026";
 const SESSION_LIFETIME_SECONDS = 3600;
-const REFRESH_LIFETIME_SECONDS = 30 * 24 * 3600;
+// La cookie del ID token vence un minuto antes que el token (D-2 de
+// docs/features/sesion-cognito/plan.md).
+const TOKEN_COOKIE_LIFETIME_SECONDS = SESSION_LIFETIME_SECONDS - 60;
+const REFRESH_LIFETIME_SECONDS = 15 * 24 * 3600;
 const COOKIE_EXPIRY_TOLERANCE_SECONDS = 120;
 const PHONE_WIDTH = 375;
 const LONG_EMAIL_LOCAL_PART = "lucia.paredes.consultorio.de.medicina.general";
@@ -138,7 +141,7 @@ test("tras verificar el código la página muestra «Crea tu contraseña» en /r
   await expect(passwordHeading(page)).toBeVisible();
 });
 
-test("con 200 el backend recibe sólo email, password y verificationToken, quedan las tres cookies de la sesión, se borra el avance y llega a /onboarding", async ({
+test("con 200 el backend recibe sólo email, password y verificationToken, quedan las tres cookies de la sesión, se borra el avance y se queda en /onboarding", async ({
   page,
   request,
   context,
@@ -151,7 +154,7 @@ test("con 200 el backend recibe sólo email, password y verificationToken, queda
   await passwordField(page).fill(PASSWORD);
   await createAccountButton(page).click();
 
-  await page.waitForURL(/\/(onboarding|login)/);
+  await page.waitForURL(/\/onboarding$/);
   expect(wasConfirmErrorShown()).toBe(false);
   const [confirmation] = await confirmRequestsFor(request, email);
   expect(await confirmRequestsFor(request, email)).toHaveLength(1);
@@ -171,8 +174,12 @@ test("con 200 el backend recibe sólo email, password y verificationToken, queda
   if (!session) throw new Error("El backend no dio una sesión");
   const nowSeconds = Date.now() / 1000;
   const expectations = [
-    ["session_id_token", session.idToken, SESSION_LIFETIME_SECONDS],
-    ["session_access_token", session.accessToken, SESSION_LIFETIME_SECONDS],
+    ["session_id_token", session.idToken, TOKEN_COOKIE_LIFETIME_SECONDS],
+    [
+      "session_access_token",
+      session.accessToken,
+      TOKEN_COOKIE_LIFETIME_SECONDS,
+    ],
     ["session_refresh_token", session.refreshToken, REFRESH_LIFETIME_SECONDS],
   ] as const;
   for (const [name, value, lifetimeSeconds] of expectations) {
@@ -339,7 +346,7 @@ test("ni la contraseña, ni el código, ni los tokens ni la clave aparecen en lo
   await reachPasswordStep(page, email);
   await passwordField(page).fill(PASSWORD);
   await createAccountButton(page).click();
-  await page.waitForURL(/\/(onboarding|login)/);
+  await page.waitForURL(/\/onboarding$/);
   await page.waitForLoadState("networkidle");
   await Promise.all(readingResponses);
 

@@ -4,9 +4,4 @@ export interface ConfirmSignUpInput {
   verificationToken: string;
 }
 
-export interface CognitoTokens {
-  idToken: string;
-  accessToken: string;
-  refreshToken: string;
-  expiresIn: number;
-}
+export type { CognitoTokens } from "@/lib/api/backend/tokens";
