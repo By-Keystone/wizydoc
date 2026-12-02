@@ -10,5 +10,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["node"]
   },
-  "include": ["bin/**/*", "lib/**/*", "test/**/*"]
+  "include": ["bin/**/*", "infra/**/*", "src/**/*", "test/**/*"]
 }

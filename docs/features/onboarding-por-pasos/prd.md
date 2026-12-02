@@ -3,7 +3,9 @@
 **Estado:** v2, 9 de noviembre de 2026, actualizada el 12 de noviembre. Con las decisiones del
 humano (sección 14): la versión B, sin invitar y con el paso «Tu plan», en cuatro pasos, construida en
 `backend-infra`. El onboarding termina en «Tu horario». Lo marcado **[Propuesta]**
-queda firme cuando el humano apruebe el mockup.
+queda firme cuando el humano apruebe el mockup. **El 30 de noviembre de 2026** el humano volvió a
+llevar «Invitar» al onboarding, como paso opcional, y decidió que el paso en que va cada persona se
+calcula de sus datos en lugar de guardarse (filas 13 y 14 de la sección 14).
 **Autor:** product-manager · **Ticket:** WIZ-77 («Onboarding asks for the personal data») ·
 **Rama:** `wiz-77-onboarding-asks-for-the-personal-data`
 **Referencias:** `docs/PRODUCT.md` («Para quién», «Principios», «Riesgos conocidos», «Estado › Primer
@@ -299,7 +301,10 @@ cuenta tiene una sola sede, entra directo a ella, sin «Elige dónde entrar» (O
 | 3. Tu consultorio | No | — | El nombre y la dirección, con «Renombrar sede» (WIZ-79), que va justo después de esta feature (sección 14). Hasta entonces no se pueden editar. La especialidad, en «Mi perfil». | — |
 | 4. Tu horario | Sí, con «Lo hago después». Cerrar la app no lo omite. | El link no recibe reservas, y el panel no le ofrece copiarlo. | En «Mi disponibilidad», desde la guía. | Sí. Si cerró la app sin guardarlo ni omitirlo, vuelve a este paso. Si pulsó «Lo hago después», la guía del panel sigue a la vista hasta que lo defina (G-5). |
 
-Invitar no es un paso: se hace desde Usuarios, como hoy, y el panel no le recuerda invitar.
+**[Decisión, 30 de noviembre de 2026]** Invitar vuelve a ser un paso opcional, entre «Tu consultorio»
+y «Tu horario» (sección 14, fila 13). Si lo omite y sale antes de terminar, lo vuelve a ver al
+regresar, salvo que ya haya guardado el horario. Mientras `backend-infra` no tenga invitaciones, el
+paso no se muestra y se sigue invitando desde Usuarios.
 
 ---
 
@@ -520,8 +525,9 @@ Se cambian en un PR `docs:` aparte, cuando la feature ya esté mergeada:
 
 Tomadas el 9 de noviembre de 2026, sobre las preguntas de la v1, el prerrequisito 3, las propuestas
 de la v2 (filas 7 a 9) y lo que el humano agregó ese mismo día (filas 10 y 11). La fila 12 es del 12
-de noviembre de 2026. La fila 10 cambia la
-1, la 2 y la 6: hoy son cuatro pasos y la cuenta nace sin plan.
+de noviembre de 2026, y las filas 13 y 14, del 30 de noviembre de 2026. La fila 10 cambia la
+1, la 2 y la 6: hoy son cuatro pasos y la cuenta nace sin plan. La fila 13 cambia la 2, y la 14, la
+12.
 
 | # | Pregunta | Decisión | Dónde se refleja |
 | --- | --- | --- | --- |
@@ -537,6 +543,8 @@ de noviembre de 2026. La fila 10 cambia la
 | 10 | ¿El onboarding pide el plan, o crea Gratis sin pantalla, como hoy? | **Con su pantalla, «Tu plan»,** obligatoria, entre «Tus datos» y «Tu consultorio». Muestra los cuatro planes de `platform/src/lib/plans.ts`, con Gratis elegido y los de pago deshabilitados con el aviso de la beta. El backend sólo acepta Gratis mientras dure la beta, como exige `beta-free-plan-only`. Queda lista para cuando vuelva el cobro con Culqi, que está fuera de alcance. Quedan cuatro pasos: Tus datos → Tu plan → Tu consultorio → Tu horario (opcional). | Resumen y secciones 4, 5, 6, 7, 9, 10, 12 y 13, y prerrequisitos 1, 3, 4 y 5. |
 | 11 | ¿Dónde viven los datos personales? | **Sólo en DynamoDB, en el ítem del usuario,** no en Cognito. | Prerrequisito 2. |
 | 12 | ¿Cuándo termina el onboarding? (12 de noviembre de 2026) | **En el paso 4, «Tu horario»,** al guardar el horario o al pulsar «Lo hago después», y no al crear el consultorio. Si cierra la app en «Tu horario», la próxima vez vuelve a ese paso hasta que lo guarde o lo omita. El paso sigue siendo opcional, con sus dos botones. El paso en que va cada persona se guarda en el usuario; cómo, lo decide el plan. Reemplaza mi propuesta de que terminara al crear el consultorio. | Secciones 4.1, 4.5, 4.6, 5, 6, 7, 10 y 12, y prerrequisitos 1 y 5. |
+| 13 | ¿Vuelve «Invitar» al onboarding? (30 de noviembre de 2026) | **Sí, como paso opcional,** entre «Tu consultorio» y «Tu horario». Si lo omite y sale antes de terminar, al volver lo ve otra vez, salvo que ya haya guardado el horario: el peor caso es pulsar «Omitir» dos veces. Reemplaza la fila 2. Las invitaciones todavía no existen en `backend-infra`, así que el paso se muestra recién cuando existan; hasta entonces el onboarding va de «Tu consultorio» a «Tu horario» y se invita desde Usuarios. | Sección 5 y la spec `backend-infra/docs/spec/onboarding-by-subdomain/spec.md`. |
+| 14 | ¿El paso en que va cada persona se guarda o se calcula? (30 de noviembre de 2026) | **Se calcula de sus datos.** Sólo se guarda cuándo terminó el onboarding. El backend ya no obliga al orden de los pasos: cada uno exige sólo lo que necesita para no dejar datos rotos, y el orden lo da la app. Reemplaza «se guarda en el usuario» de la fila 12, y la decisión de la spec de la sesión de guardar `OnboardingStep`. | La spec `backend-infra/docs/spec/onboarding-by-subdomain/spec.md`. |
 
 ---
 

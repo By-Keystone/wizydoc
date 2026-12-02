@@ -9,6 +9,12 @@ const VERIFICATION_TOKEN_BYTES = 32;
 
 const requests = [];
 const tokensIssuedByEmail = new Map();
+// Las sesiones que emitió el falso backend: ID token → correo y refresh
+// token → correo. Un ID token o un refresh token que no está aquí no sirve.
+const emailByIdToken = new Map();
+const emailByRefreshToken = new Map();
+const passwordByEmail = new Map();
+const SESSION_EXPIRED_MESSAGE = "Tu sesión venció. Inicia sesión de nuevo.";
 
 const NO_SESSION_EMAIL_PREFIX = "sinsesion";
 const EXPIRED_VERIFICATION_MESSAGE =
@@ -41,6 +47,22 @@ function readBody(request) {
 function sendJson(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(JSON.stringify(body));
+}
+
+function newToken() {
+  return randomBytes(VERIFICATION_TOKEN_BYTES).toString("base64url");
+}
+
+// Registra una sesión nueva o renueva una: el ID token queda asociado al
+// correo para que `GET /api/me` lo reconozca.
+function issueTokens(email) {
+  const idToken = newToken();
+  emailByIdToken.set(idToken, email);
+  return {
+    idToken,
+    accessToken: newToken(),
+    expiresIn: SESSION_LIFETIME_SECONDS,
+  };
 }
 
 function forcedStatusFor(email) {
@@ -77,6 +99,17 @@ const server = createServer(async (request, response) => {
       200,
       requests.filter((recorded) => recorded.email === email),
     );
+  }
+
+  // Sólo para las pruebas: revoca el refresh token de un correo, como si
+  // hubiera vencido o se hubiera cerrado la sesión en otro lado.
+  if (request.method === "POST" && url.pathname === "/__revoke") {
+    const { email = "" } = await readBody(request);
+    for (const [token, owner] of emailByRefreshToken) {
+      if (owner === email) emailByRefreshToken.delete(token);
+    }
+    response.writeHead(204);
+    return response.end();
   }
 
   if (request.headers["x-api-key"] !== apiKey) {
@@ -142,12 +175,10 @@ const server = createServer(async (request, response) => {
     const isTokenOfThisEmail =
       verificationToken !== "" &&
       verificationToken === tokensIssuedByEmail.get(email);
-    const session = {
-      idToken: randomBytes(VERIFICATION_TOKEN_BYTES).toString("base64url"),
-      accessToken: randomBytes(VERIFICATION_TOKEN_BYTES).toString("base64url"),
-      refreshToken: randomBytes(VERIFICATION_TOKEN_BYTES).toString("base64url"),
-      expiresIn: SESSION_LIFETIME_SECONDS,
-    };
+    const isConfirmed = isTokenOfThisEmail && !forcedStatus;
+    const session = isConfirmed
+      ? { ...issueTokens(email), refreshToken: newToken() }
+      : undefined;
     requests.push({
       path: url.pathname,
       email,
@@ -155,7 +186,7 @@ const server = createServer(async (request, response) => {
       bodyKeys: Object.keys(body).sort(),
       realIp: request.headers["x-real-ip"],
       userAgent: request.headers["user-agent"],
-      session: isTokenOfThisEmail && !forcedStatus ? session : undefined,
+      session,
     });
 
     if (forcedStatus) return rejectForced(response, forcedStatus);
@@ -163,11 +194,68 @@ const server = createServer(async (request, response) => {
       return sendJson(response, 400, { message: EXPIRED_VERIFICATION_MESSAGE });
     }
     tokensIssuedByEmail.delete(email);
+    emailByRefreshToken.set(session.refreshToken, email);
+    passwordByEmail.set(email, body.password);
     if (email.startsWith(NO_SESSION_EMAIL_PREFIX)) {
       response.writeHead(204);
       return response.end();
     }
     return sendJson(response, 200, session);
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/sign-in") {
+    const { email = "", password = "" } = await readBody(request);
+    requests.push({ path: url.pathname, email });
+    const forcedStatus = forcedStatusFor(email);
+    if (forcedStatus) return rejectForced(response, forcedStatus);
+    if (
+      !passwordByEmail.has(email) ||
+      passwordByEmail.get(email) !== password
+    ) {
+      return sendJson(response, 401, {
+        message: "Correo o contraseña incorrectos.",
+      });
+    }
+    const session = { ...issueTokens(email), refreshToken: newToken() };
+    emailByRefreshToken.set(session.refreshToken, email);
+    return sendJson(response, 200, session);
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/me") {
+    // El contrato es el token solo, sin `Bearer`.
+    const authorization = request.headers.authorization ?? "";
+    const email = emailByIdToken.get(authorization);
+    requests.push({
+      path: url.pathname,
+      email: email ?? "",
+      authorization,
+    });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    return sendJson(response, 200, {
+      id: `user-${email}`,
+      email,
+      givenName: null,
+      familyName: null,
+      phone: null,
+      treatment: null,
+      accountId: `account-${email}`,
+      isAccountOwner: true,
+      onboardingStep: "PERSONAL_DATA",
+    });
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/token/refresh") {
+    const { refreshToken = "" } = await readBody(request);
+    const email = emailByRefreshToken.get(refreshToken);
+    requests.push({ path: url.pathname, email: email ?? "" });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const forcedStatus = forcedStatusFor(email);
+    if (forcedStatus) return rejectForced(response, forcedStatus);
+    return sendJson(response, 200, issueTokens(email));
   }
 
   return sendJson(response, 404, { message: "Not found" });

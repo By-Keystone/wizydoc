@@ -1,0 +1,119 @@
+// Las claves de la tabla única y de sus índices: el catálogo de sus patrones
+// de acceso. Viven aquí, en la raíz de src/, porque las comparten quien escribe
+// un ítem y quien lo lee desde otro subdominio: si cada uno las armara por su
+// cuenta, cambiar una clave exigiría encontrar todas las copias. Los atributos
+// de cada ítem no están aquí: los declara el subdominio que lo escribe, y quien
+// lo lee declara sólo los que usa (AGENTS.md, «Estructura»).
+
+/** `SK`, `GSI1SK` o `GSI2SK` de un ítem que no ordena nada en esa clave. */
+export const NO_SORT_KEY = "!";
+export type NoSortKey = typeof NO_SORT_KEY;
+
+// El usuario: lo escribe `users` y lo lee también `authorization`.
+
+export type UserPk = `USER#${string}`;
+export const userPk = (userId: string): UserPk => `USER#${userId}`;
+
+/** GSI1: el usuario por su correo, para saber si el correo ya está en uso. */
+export type UserEmailGsi1Pk = `USER_EMAIL#${string}`;
+export const userEmailGsi1Pk = (email: string): UserEmailGsi1Pk =>
+  `USER_EMAIL#${email}`;
+
+/** GSI2: el usuario por el `sub` de Cognito, para leer la sesión. */
+export type UserCognitoGsi2Pk = `COGNITO#${string}`;
+export const userCognitoGsi2Pk = (cognitoSub: string): UserCognitoGsi2Pk =>
+  `COGNITO#${cognitoSub}`;
+
+// En la partición del usuario (`USER#<id>`), junto al ítem del usuario: la
+// sesión los lee en una sola consulta.
+
+export type TermsAcceptanceSk = `TERMS_ACCEPTANCE#${string}`;
+export const termsAcceptanceSk = (acceptedAt: Date): TermsAcceptanceSk =>
+  `TERMS_ACCEPTANCE#${acceptedAt.toISOString()}`;
+
+/** La membership del usuario sobre una organización o una sede. */
+export type MembershipSk = `MEMBERSHIP#${string}`;
+export const membershipSk = (resourceId: string): MembershipSk =>
+  `MEMBERSHIP#${resourceId}`;
+
+// La cuenta: la crea `users` al confirmar el registro. Su plan lo escribe
+// `accounts`, en la misma partición.
+
+export type AccountPk = `ACCOUNT#${string}`;
+export const accountPk = (accountId: string): AccountPk =>
+  `ACCOUNT#${accountId}`;
+
+/** El plan de la cuenta, en la partición de la cuenta. */
+export const SUBSCRIPTION_SK = "SUBSCRIPTION";
+export type SubscriptionSk = typeof SUBSCRIPTION_SK;
+
+/** GSI1: las cuentas de un plan, para asignar planes a mano en la beta. */
+export type SubscriptionPlanGsi1Pk = `PLAN#${string}`;
+export const subscriptionPlanGsi1Pk = (plan: string): SubscriptionPlanGsi1Pk =>
+  `PLAN#${plan}`;
+
+// La organización y sus sedes: las escribe `organizations`. `authorization`
+// lee la sede para heredar el rol de su organización.
+
+export type OrganizationPk = `ORG#${string}`;
+export const organizationPk = (organizationId: string): OrganizationPk =>
+  `ORG#${organizationId}`;
+
+export type ClinicPk = `CLINIC#${string}`;
+export const clinicPk = (clinicId: string): ClinicPk => `CLINIC#${clinicId}`;
+
+/**
+ * GSI1 de una membership: los miembros de una organización o de una sede
+ * (`GSI1PK` es la clave del recurso).
+ */
+export type MemberGsi1Sk = `MEMBER#${string}`;
+export const memberGsi1Sk = (userId: string): MemberGsi1Sk =>
+  `MEMBER#${userId}`;
+
+// El horario de un médico en una sede: lo escribe `doctors`, en la partición
+// del médico.
+
+export type ScheduleSk = `SCHEDULE#${string}`;
+export const scheduleSk = (clinicId: string): ScheduleSk =>
+  `SCHEDULE#${clinicId}`;
+
+/** GSI1 de un horario: los horarios de una sede (`GSI1PK` es la sede). */
+export type ScheduleGsi1Sk = `SCHEDULE#${string}`;
+export const scheduleGsi1Sk = (userId: string): ScheduleGsi1Sk =>
+  `SCHEDULE#${userId}`;
+
+// El pedido ya atendido: lo escribe `src/idempotency/` en la misma transacción
+// que lo que el pedido crea, y vence solo con `DeleteAfter`.
+
+export type IdempotencyPk = `IDEMPOTENCY#${string}`;
+export const idempotencyPk = (key: string): IdempotencyPk =>
+  `IDEMPOTENCY#${key}`;
+
+// El registro: ítems de `users` que vencen solos con `DeleteAfter`.
+
+export type SignUpCodePk = `SIGN_UP_CODE#${string}`;
+export const signUpCodePk = (email: string): SignUpCodePk =>
+  `SIGN_UP_CODE#${email}`;
+
+export type SignUpVerificationTokenPk = `SIGN_UP_VERIFICATION#${string}`;
+export const signUpVerificationTokenPk = (
+  tokenHash: string,
+): SignUpVerificationTokenPk => `SIGN_UP_VERIFICATION#${tokenHash}`;
+
+/** El aviso de «ya tienes cuenta», para no mandarlo dos veces seguidas. */
+export type SignUpNoticePk = `SIGN_UP_NOTICE#${string}`;
+export const signUpNoticePk = (email: string): SignUpNoticePk =>
+  `SIGN_UP_NOTICE#${email}`;
+
+/**
+ * Los intentos por IP en una ventana de tiempo. El prefijo es el tipo de
+ * límite (`EMAIL_SEND_ATTEMPTS`…), y la `SK`, el inicio de la ventana.
+ */
+export const ipRateLimitKey = (
+  limitItemType: string,
+  subject: string,
+  windowStart: number,
+): { PK: string; SK: string } => ({
+  PK: `${limitItemType}#${subject}`,
+  SK: String(windowStart),
+});

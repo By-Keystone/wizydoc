@@ -1,0 +1,559 @@
+import * as path from "node:path";
+import { Duration, Stack, type StackProps } from "aws-cdk-lib";
+import * as apigateway from "aws-cdk-lib/aws-apigateway";
+import type { ITableV2 } from "aws-cdk-lib/aws-dynamodb";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import { NodejsFunction } from "aws-cdk-lib/aws-lambda-nodejs";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import type { Construct } from "constructs";
+import { ApiGateway } from "./api-gateway";
+import { Authentication } from "./authentication";
+import { DynamoTables } from "./dynamo";
+import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
+import { senderAddressOf } from "./sender-address";
+import {
+  type SignUpEmailTemplate,
+  SignUpEmailTemplates,
+} from "./sign-up-email-templates";
+
+const HEALTH_RESPONSE_HANDLER = `
+exports.handler = async () => ({
+  statusCode: 200,
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ status: "ok" }),
+});
+`;
+
+const SUBDOMAINS_DIRECTORY = path.join(__dirname, "../src/subdomains");
+const FUNCTION_TIMEOUT = Duration.seconds(15);
+const FUNCTION_MEMORY_MB = 512;
+const USER_EMAIL_INDEX = "GSI1";
+const USER_COGNITO_SUB_INDEX = "GSI2";
+// También agrupa las sedes de cada organización (`ORG#<id>`).
+const ORGANIZATION_INDEX = "GSI1";
+
+type TableAccess = Partial<
+  Record<
+    | "dynamodb:GetItem"
+    | "dynamodb:Query"
+    | "dynamodb:PutItem"
+    | "dynamodb:UpdateItem"
+    | "dynamodb:DeleteItem",
+    string[]
+  >
+>;
+
+const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
+  "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
+  "dynamodb:UpdateItem": ["EMAIL_SEND_ATTEMPTS#*"],
+};
+const CONFIRM_SIGN_UP_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["SIGN_UP_VERIFICATION#*"],
+  "dynamodb:PutItem": ["USER#*", "ACCOUNT#*"],
+  "dynamodb:DeleteItem": ["SIGN_UP_VERIFICATION#*"],
+};
+const SIGN_IN_ACCESS: TableAccess = {
+  "dynamodb:UpdateItem": ["SIGN_IN_ATTEMPTS#*"],
+};
+const VERIFY_SIGN_UP_CODE_ACCESS: TableAccess = {
+  "dynamodb:PutItem": ["SIGN_UP_VERIFICATION#*"],
+  "dynamodb:UpdateItem": ["SIGN_UP_CODE#*", "SIGN_UP_VERIFY_ATTEMPTS#*"],
+  "dynamodb:DeleteItem": ["SIGN_UP_CODE#*"],
+};
+
+// Lo que lee toda ruta privada: la policy busca el usuario por su `sub` en GSI2
+// y lee su partición, con sus memberships.
+const SESSION_ACCESS: TableAccess = { "dynamodb:Query": ["USER#*"] };
+// La policy lee la sede para heredar el rol de su organización.
+const CLINIC_ROUTE_ACCESS: TableAccess = { "dynamodb:GetItem": ["CLINIC#*"] };
+// La cuenta y su plan están en la misma partición: una sola consulta.
+// Y los datos personales, del ítem del usuario.
+const ME_ACCESS: TableAccess = {
+  "dynamodb:Query": ["ACCOUNT#*"],
+  "dynamodb:GetItem": ["USER#*"],
+};
+// De quién es la cuenta; la organización, su sede, las memberships del dueño
+// (en su partición) y el registro del pedido, en una transacción; y la
+// respuesta guardada si el pedido se repite.
+const CREATE_ORGANIZATION_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
+  "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
+};
+// El horario del médico en la sede, en su partición. La policy lee además la
+// sede (CLINIC_ROUTE_ACCESS) para heredar el rol de su organización.
+const SAVE_SCHEDULE_ACCESS: TableAccess = { "dynamodb:PutItem": ["USER#*"] };
+const GET_SCHEDULE_ACCESS: TableAccess = { "dynamodb:GetItem": ["USER#*"] };
+// El nombre de cada organización; sus sedes salen del índice.
+const LIST_ORGANIZATIONS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ORG#*"],
+};
+// De quién es la cuenta, si ya tiene plan, y el plan nuevo.
+const SET_SUBSCRIPTION_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*"],
+  "dynamodb:PutItem": ["ACCOUNT#*"],
+};
+// Lo mismo que lee GET /api/me para calcular el paso, y la fecha en que
+// terminó, en el ítem del usuario.
+const COMPLETE_ONBOARDING_ACCESS: TableAccess = {
+  "dynamodb:Query": ["ACCOUNT#*"],
+  "dynamodb:GetItem": ["USER#*"],
+  "dynamodb:UpdateItem": ["USER#*"],
+};
+const UPDATE_PROFILE_ACCESS: TableAccess = {
+  "dynamodb:UpdateItem": ["USER#*"],
+};
+
+export interface BackendStackProps extends StackProps {
+  hostedZoneId: string;
+  zoneName: string;
+  apiDomainName: string;
+  frontendUrl: string;
+  emailFrom: string;
+  termsAcceptanceRequired: boolean;
+}
+
+export class BackendStack extends Stack {
+  constructor(scope: Construct, id: string, props: BackendStackProps) {
+    super(scope, id, props);
+
+    const hostedZone = route53.HostedZone.fromHostedZoneAttributes(
+      this,
+      "HostedZone",
+      { hostedZoneId: props.hostedZoneId, zoneName: props.zoneName },
+    );
+
+    const healthFunction = new lambda.Function(this, "HealthFunction", {
+      description: "Answers the health check, confirming the API is up.",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      handler: "index.handler",
+      code: lambda.Code.fromInline(HEALTH_RESPONSE_HANDLER),
+    });
+
+    const authentication = new Authentication(this, "Authentication");
+    const apiGateway = new ApiGateway(this, "ApiGateway", {
+      hostedZone,
+      domainName: props.apiDomainName,
+      userPool: authentication.userPool,
+      platformClientId: authentication.platformClient.userPoolClientId,
+    });
+    const database = new DynamoTables(this, "Database");
+    const emailTemplates = new SignUpEmailTemplates(
+      this,
+      "SignUpEmailTemplates",
+    );
+
+    // SES autoriza el envío con plantilla como `ses:SendTemplatedEmail`, y en el
+    // sandbox también sobre la identidad del destinatario: por eso
+    // `identity/*`, y la condición acota el remitente.
+    const anyIdentity = this.formatArn({
+      service: "ses",
+      resource: "identity",
+      resourceName: "*",
+    });
+    const sendEmailWithTemplates = (templates: SignUpEmailTemplate[]) =>
+      new iam.PolicyStatement({
+        actions: ["ses:SendTemplatedEmail"],
+        resources: [anyIdentity, ...templates.map(({ arn }) => arn)],
+        conditions: {
+          StringEquals: { "ses:FromAddress": senderAddressOf(props.emailFrom) },
+        },
+      });
+
+    const requestSignUpCodeFunction = this.subdomainFunction(
+      "users",
+      "RequestSignUpCodeFunction",
+      "request-sign-up-code",
+      "Sends the 6-digit sign-up code, or a notice when the email already has an account.",
+      {
+        TABLE_NAME: database.table.tableName,
+        FRONTEND_URL: props.frontendUrl,
+        EMAIL_FROM: props.emailFrom,
+        ACCOUNT_EXISTS_TEMPLATE: emailTemplates.accountExists.name,
+        SIGN_UP_CODE_TEMPLATE: emailTemplates.signUpCode.name,
+      },
+    );
+    grantTableAccess(
+      requestSignUpCodeFunction,
+      database.table,
+      REQUEST_SIGN_UP_CODE_ACCESS,
+    );
+    grantIndexQuery(
+      requestSignUpCodeFunction,
+      database.table,
+      USER_EMAIL_INDEX,
+    );
+    requestSignUpCodeFunction.addToRolePolicy(
+      sendEmailWithTemplates([
+        emailTemplates.signUpCode,
+        emailTemplates.accountExists,
+      ]),
+    );
+    requestSignUpCodeFunction.node.addDependency(emailTemplates);
+
+    const verifySignUpCodeFunction = this.subdomainFunction(
+      "users",
+      "VerifySignUpCodeFunction",
+      "verify-sign-up-code",
+      "Verifies the sign-up code and returns a verification token.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    grantTableAccess(
+      verifySignUpCodeFunction,
+      database.table,
+      VERIFY_SIGN_UP_CODE_ACCESS,
+    );
+
+    const confirmSignUpFunction = this.subdomainFunction(
+      "users",
+      "ConfirmSignUpFunction",
+      "confirm-sign-up",
+      "Creates the account from the verification token and password, and signs the user in.",
+      {
+        TABLE_NAME: database.table.tableName,
+        USER_POOL_ID: authentication.userPool.userPoolId,
+        PLATFORM_CLIENT_ID: authentication.platformClient.userPoolClientId,
+        TERMS_ACCEPTANCE_REQUIRED: String(props.termsAcceptanceRequired),
+      },
+    );
+    grantTableAccess(
+      confirmSignUpFunction,
+      database.table,
+      CONFIRM_SIGN_UP_ACCESS,
+    );
+    grantIndexQuery(confirmSignUpFunction, database.table, USER_EMAIL_INDEX);
+    authentication.userPool.grant(
+      confirmSignUpFunction,
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminSetUserPassword",
+      "cognito-idp:AdminDeleteUser",
+      "cognito-idp:AdminInitiateAuth",
+      "cognito-idp:DescribeUserPoolClient",
+    );
+
+    const signInFunction = this.subdomainFunction(
+      "users",
+      "SignInFunction",
+      "sign-in",
+      "Signs a confirmed user in with email and password, and returns the Cognito tokens.",
+      {
+        TABLE_NAME: database.table.tableName,
+        USER_POOL_ID: authentication.userPool.userPoolId,
+        PLATFORM_CLIENT_ID: authentication.platformClient.userPoolClientId,
+      },
+    );
+    grantTableAccess(signInFunction, database.table, SIGN_IN_ACCESS);
+    grantIndexQuery(signInFunction, database.table, USER_COGNITO_SUB_INDEX);
+    authentication.userPool.grant(
+      signInFunction,
+      "cognito-idp:AdminInitiateAuth",
+      "cognito-idp:DescribeUserPoolClient",
+    );
+
+    const sessionEnvironment = {
+      USER_POOL_ID: authentication.userPool.userPoolId,
+      PLATFORM_CLIENT_ID: authentication.platformClient.userPoolClientId,
+    };
+
+    const refreshSessionFunction = this.subdomainFunction(
+      "users",
+      "RefreshSessionFunction",
+      "refresh-session",
+      "Returns new ID and access tokens for a valid refresh token.",
+      sessionEnvironment,
+    );
+    const signOutFunction = this.subdomainFunction(
+      "users",
+      "SignOutFunction",
+      "sign-out",
+      "Signs the user out of one device by revoking its refresh token.",
+      sessionEnvironment,
+    );
+    for (const sessionFunction of [refreshSessionFunction, signOutFunction]) {
+      authentication.userPool.grant(
+        sessionFunction,
+        "cognito-idp:DescribeUserPoolClient",
+      );
+    }
+
+    const signUpResource =
+      apiGateway.api.root.resourceForPath("api/auth/sign-up");
+    const signUpCodeResource = signUpResource.addResource("code");
+    signUpCodeResource.addMethod(
+      "POST",
+      new apigateway.LambdaIntegration(requestSignUpCodeFunction),
+    );
+    signUpCodeResource
+      .addResource("verify")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(verifySignUpCodeFunction),
+      );
+    signUpResource
+      .addResource("confirm")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(confirmSignUpFunction),
+      );
+    const authResource = apiGateway.api.root.resourceForPath("api/auth");
+    authResource
+      .addResource("sign-in")
+      .addMethod("POST", new apigateway.LambdaIntegration(signInFunction));
+    authResource
+      .resourceForPath("token/refresh")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(refreshSessionFunction),
+      );
+    authResource
+      .addResource("sign-out")
+      .addMethod("POST", new apigateway.LambdaIntegration(signOutFunction));
+    const meFunction = this.subdomainFunction(
+      "users",
+      "MeFunction",
+      "me",
+      "Returns the signed-in user, their account and their onboarding step.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/me",
+      "GET",
+      meFunction,
+      { confirmed: false, onboardingCompleted: false },
+      ME_ACCESS,
+    );
+
+    const updateProfileFunction = this.subdomainFunction(
+      "users",
+      "UpdateProfileFunction",
+      "update-profile",
+      "Saves the signed-in user's personal data.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me",
+      "PUT",
+      updateProfileFunction,
+      { onboardingCompleted: false },
+      UPDATE_PROFILE_ACCESS,
+    );
+
+    const completeOnboardingFunction = this.subdomainFunction(
+      "users",
+      "CompleteOnboardingFunction",
+      "complete-onboarding",
+      "Records that the signed-in user finished the onboarding.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me/onboarding/complete",
+      "POST",
+      completeOnboardingFunction,
+      { onboardingCompleted: false },
+      COMPLETE_ONBOARDING_ACCESS,
+    );
+
+    const setSubscriptionFunction = this.subdomainFunction(
+      "accounts",
+      "SetSubscriptionFunction",
+      "set-subscription",
+      "Saves the plan of the signed-in user's account.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/accounts/me/subscription",
+      "PUT",
+      setSubscriptionFunction,
+      { onboardingCompleted: false },
+      SET_SUBSCRIPTION_ACCESS,
+    );
+
+    const createOrganizationFunction = this.subdomainFunction(
+      "organizations",
+      "CreateOrganizationFunction",
+      "create-organization",
+      "Creates an organization of the signed-in user's account with its first clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/organizations",
+      "POST",
+      createOrganizationFunction,
+      { onboardingCompleted: false },
+      CREATE_ORGANIZATION_ACCESS,
+    );
+
+    const listOrganizationsFunction = this.subdomainFunction(
+      "organizations",
+      "ListOrganizationsFunction",
+      "list-organizations",
+      "Lists the signed-in user's organizations with their clinics.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/organizations",
+      "GET",
+      listOrganizationsFunction,
+      { onboardingCompleted: false },
+      LIST_ORGANIZATIONS_ACCESS,
+    );
+    grantIndexQuery(
+      listOrganizationsFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+    );
+
+    // Sólo quien atiende en la sede (membership directa DOCTOR); eso lo
+    // decide el caso de uso, porque la policy cuenta también el rol heredado.
+    const schedulePolicy: RoutePolicy = {
+      onboardingCompleted: false,
+      member: true,
+      resourceType: "CLINIC",
+    };
+    const saveScheduleFunction = this.subdomainFunction(
+      "doctors",
+      "SaveScheduleFunction",
+      "save-schedule",
+      "Saves the signed-in doctor's weekly schedule in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/schedule",
+      "PUT",
+      saveScheduleFunction,
+      schedulePolicy,
+      SAVE_SCHEDULE_ACCESS,
+    );
+    const getScheduleFunction = this.subdomainFunction(
+      "doctors",
+      "GetScheduleFunction",
+      "get-schedule",
+      "Returns the signed-in doctor's weekly schedule in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/schedule",
+      "GET",
+      getScheduleFunction,
+      schedulePolicy,
+      GET_SCHEDULE_ACCESS,
+    );
+
+    apiGateway.api.root
+      .addResource("health")
+      .addMethod("GET", new apigateway.LambdaIntegration(healthFunction));
+  }
+
+  private addPrivateRoute(
+    apiGateway: ApiGateway,
+    table: ITableV2,
+    path: string,
+    httpMethod: string,
+    routeFunction: NodejsFunction,
+    policy: RoutePolicy,
+    routeAccess: TableAccess = {},
+  ) {
+    grantTableAccess(
+      routeFunction,
+      table,
+      mergeTableAccess(
+        SESSION_ACCESS,
+        policy.resourceType === "CLINIC" ? CLINIC_ROUTE_ACCESS : {},
+        routeAccess,
+      ),
+    );
+    grantIndexQuery(routeFunction, table, USER_COGNITO_SUB_INDEX);
+    apiGateway.addPrivateRoute(path, httpMethod, routeFunction, policy);
+  }
+
+  private subdomainFunction(
+    subdomain: string,
+    id: string,
+    handlerName: string,
+    description: string,
+    environment: Record<string, string>,
+  ): NodejsFunction {
+    return new NodejsFunction(this, id, {
+      description,
+      entry: path.join(
+        SUBDOMAINS_DIRECTORY,
+        subdomain,
+        "handlers",
+        `${handlerName}.handler.ts`,
+      ),
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      timeout: FUNCTION_TIMEOUT,
+      memorySize: FUNCTION_MEMORY_MB,
+      environment: {
+        ...environment,
+        NODE_OPTIONS: "--enable-source-maps",
+      },
+      logGroup: new logs.LogGroup(this, `${id}Logs`, {
+        retention: logs.RetentionDays.ONE_MONTH,
+      }),
+      bundling: { minify: true, sourceMap: true },
+    });
+  }
+}
+
+const mergeTableAccess = (...accesses: TableAccess[]): TableAccess => {
+  const merged: TableAccess = {};
+  for (const access of accesses) {
+    for (const [action, keyPrefixes] of Object.entries(access) as [
+      keyof TableAccess,
+      string[],
+    ][]) {
+      merged[action] = [...(merged[action] ?? []), ...keyPrefixes];
+    }
+  }
+  return merged;
+};
+
+const grantTableAccess = (
+  routeFunction: NodejsFunction,
+  table: ITableV2,
+  access: TableAccess,
+) => {
+  for (const [action, keyPrefixes] of Object.entries(access)) {
+    routeFunction.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: [action],
+        resources: [table.tableArn],
+        conditions: {
+          "ForAllValues:StringLike": { "dynamodb:LeadingKeys": keyPrefixes },
+        },
+      }),
+    );
+  }
+};
+
+const grantIndexQuery = (
+  routeFunction: NodejsFunction,
+  table: ITableV2,
+  indexName: string,
+) =>
+  routeFunction.addToRolePolicy(
+    new iam.PolicyStatement({
+      actions: ["dynamodb:Query"],
+      resources: [`${table.tableArn}/index/${indexName}`],
+    }),
+  );
