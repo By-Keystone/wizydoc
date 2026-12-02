@@ -4,6 +4,8 @@ import { getOnboardingMode } from "@/lib/auth/onboarding-mode";
 import type { OnboardingStep } from "@/lib/auth/onboarding-step";
 import { OnboardingForm } from "./onboarding-form";
 import { OnboardingStepCard } from "./steps/onboarding-step-card";
+import { suggestedClinicName } from "@/lib/onboarding/clinic";
+import { ClinicStep } from "./steps/clinic-step";
 import { PersonalDataStep } from "./steps/personal-data-step";
 import { PlanStep } from "./steps/plan-step";
 
@@ -51,7 +53,9 @@ export default async function OnboardingPage({
       );
     }
 
-    if (me.onboardingStep === "PLAN") {
+    // «Atrás» desde «Tu consultorio» vuelve a «Tu plan» (D-15).
+    const wantsPlan = paso === "plan" && me.onboardingStep === "CLINIC";
+    if (me.onboardingStep === "PLAN" || wantsPlan) {
       return (
         <OnboardingStepCard
           step={2}
@@ -60,6 +64,28 @@ export default async function OnboardingPage({
           email={me.email}
         >
           <PlanStep />
+        </OnboardingStepCard>
+      );
+    }
+
+    // Con `serverless` toda persona tiene cuenta desde el registro; el
+    // `accountId` sólo falta con el api, que nunca llega aquí.
+    if (me.onboardingStep === "CLINIC" && me.accountId) {
+      return (
+        <OnboardingStepCard
+          step={3}
+          title="Tu consultorio"
+          description="Tus pacientes verán estos datos al reservar."
+          email={me.email}
+        >
+          <ClinicStep
+            accountId={me.accountId}
+            suggestedName={suggestedClinicName(
+              me.treatment,
+              me.name,
+              me.lastName,
+            )}
+          />
         </OnboardingStepCard>
       );
     }

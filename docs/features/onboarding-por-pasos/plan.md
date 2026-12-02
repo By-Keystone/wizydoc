@@ -296,10 +296,13 @@ PRD (4.4).**
 
 **D-16. Crear es una server action, como D-5 y D-9.**
 - `lib/actions/onboarding/create-clinic.action.ts` valida con las reglas de
-  arriba (`lib/onboarding/clinic.ts`), llama a `POST /api/organizations` y hace
-  `redirect("/onboarding")`.
-- El cliente de api va en `lib/api/organizations/index.ts`
-  (`organizationsApi.create`).
+  arriba (`lib/onboarding/clinic.ts`) y llama a `POST /api/organizations`.
+- **A diferencia de los otros pasos, responde `success` en vez de redirigir,**
+  y el formulario borra su borrador y va a `/onboarding`. Un `redirect` no se
+  distingue en el cliente del de `/login` por sesión vencida, y en ese caso el
+  borrador tiene que quedar.
+- El cliente de api va en `lib/api/organizations/serverless.ts`
+  (`serverlessOrganizationsApi.create`): `index.ts` ya es el del api viejo.
 - **Hasta la parte 5, el paso `SCHEDULE` sigue mostrando el formulario de
   primer-uso**, que con `serverless` no funciona. Producción sale con todas las
   partes juntas, así que no llega a nadie así.
@@ -311,7 +314,7 @@ PRD (4.4).**
 - `platform/src/lib/onboarding/clinic.ts` (nuevo): el esquema y la sugerencia
   del nombre.
 - `platform/src/lib/actions/onboarding/create-clinic.action.ts` (nuevo).
-- `platform/src/lib/api/organizations/index.ts` (nuevo).
+- `platform/src/lib/api/organizations/serverless.ts` (nuevo).
 - Pruebas: `e2e/support/fake-backend.mjs` (suma `POST /api/organizations`) y
   `e2e/serverless/onboarding-clinic.spec.ts` (nuevo).
 
