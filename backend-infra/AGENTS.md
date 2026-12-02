@@ -26,9 +26,9 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 
 - `bin/`: la app de CDK. `infra/`: sus constructs.
 - `src/`: el código de las Lambdas.
-  - `src/subdomains/<subdominio>/`: cada subdominio del negocio (`users`, y
-    los que vengan: `accounts`, `organizations`, `doctors`), por capas. Las
-    dependencias apuntan hacia el dominio.
+  - `src/subdomains/<subdominio>/`: cada subdominio del negocio (`users`,
+    `accounts`, `organizations` y `doctors`), por capas. Las dependencias
+    apuntan hacia el dominio.
     - `domain/`: entidades con su fábrica, value objects (esquemas de Zod con
       marca) y contratos de repositorio. Sin AWS.
     - `application/`: casos de uso (`<acción>.usecase.ts`, con su esquema de
@@ -36,9 +36,12 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
     - `infrastructure/`: las implementaciones con DynamoDB, Cognito y SES.
     - `handlers/`: las Lambdas. Arman las piezas y traducen HTTP, sin lógica
       de negocio.
-  - La raíz de `src/` (`http/`, `dynamodb/`, `env.ts`, `errors.ts`): lo que
-    usan todos, cada cosa con un nombre que dice para qué es. No hay carpeta
-    `shared/`.
+  - La raíz de `src/`: lo que usan todos, cada cosa con un nombre que dice
+    para qué es. No hay carpeta `shared/`.
+    - `authorization/`: la sesión y la policy de las rutas privadas, por capas
+      (ver «Rutas privadas»).
+    - `idempotency/`: la clave y el ítem que evitan crear dos veces lo mismo.
+    - `http/`, `dynamodb/`, `env.ts`, `errors.ts` y `trimmed-text.ts`.
 - **Un subdominio importa su propio código y la raíz de `src/`, nunca otro
   subdominio, y la raíz no importa ningún subdominio.** Cada ítem de la tabla
   tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
@@ -46,9 +49,10 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   de contrato (`contracts.test.ts`, junto a las pruebas de quien lee) comprueba
   que lo que uno escribe es lo que el otro lee. Las reglas las revisa
   `test/architecture.test.ts`.
-- `test/`: la misma forma que `src/` (`test/subdomains/<subdominio>/`), más
-  `test/infra/` con las pruebas de síntesis de CDK. Los casos de uso se prueban
-  con dobles en memoria.
+- `test/`: la misma forma que `src/` (`test/subdomains/<subdominio>/`,
+  `test/authorization/`, `test/idempotency/`), más `test/infra/` con las
+  pruebas de síntesis de CDK. Los casos de uso se prueban con dobles en
+  memoria, que viven en `test/fakes.ts`.
 
 ## DynamoDB
 
@@ -63,7 +67,14 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   su clave ahí. Los atributos no van en el catálogo: los declara cada dueño.
 - Todo ítem lleva `ItemType` con su tipo (`USER`, `SIGN_UP_CODE`…), y
   quien lee de un índice genérico revisa `ItemType` antes de mapear.
-- Los ids son ULID.
+- Los ids son ULID. El backend genera los ids; nunca los recibe del cliente.
+- Lo que vence se borra solo con el TTL de la tabla: el atributo `DeleteAfter`,
+  en segundos epoch (`src/dynamodb/epoch-seconds.ts`).
+- **Crear algo que no se puede repetir es idempotente por contenido:** la
+  transacción suma, al final, el ítem `IDEMPOTENCY#<hash>` de
+  `src/idempotency/`, con el hash de la ruta, la cuenta, el usuario y la
+  entrada, que vence a las 24 horas. El mismo pedido dentro de ese plazo
+  responde 409.
 
 ## Cognito
 
@@ -72,14 +83,64 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   correos. La confirmación del correo es un dato nuestro (`confirmed`).
 - A un usuario se le identifica por el `sub` del token, nunca por el correo:
   el correo de Cognito lo puede cambiar el propio usuario.
+- El paso del onboarding no se guarda: se calcula de los datos del usuario y
+  de su cuenta (`onboardingStepOf`). Sólo se guarda cuándo lo terminó.
 
-## Comandos
+## Rutas privadas
 
-```bash
-pnpm typecheck   # ← obligatorio antes de dar algo por terminado
-pnpm check       # ← obligatorio antes de dar algo por terminado
-pnpm test        # pruebas de síntesis, de casos de uso y de criterios
-```
+- Se crean con `addPrivateRoute` (`infra/api-gateway.ts`): exigen la clave de
+  platform (`x-api-key`) y el ID token de Cognito en `Authorization`, sin
+  `Bearer`, que valida un autorizador del gateway. Sin token válido, el
+  gateway responde 401 sin invocar la Lambda.
+- Cada ruta declara su `RoutePolicy` (`confirmed`, `onboardingCompleted`, que
+  por defecto es `true`, `member`, `resourceType` y `roles`), y su handler pasa
+  por `handlePrivateRoute` (`src/authorization/handlers/private-route.ts`).
+  Una ruta sin policy no se puede crear: lo revisan las pruebas de síntesis.
+- El `sub` sale sólo de los claims del autorizador, nunca del cuerpo ni de un
+  parámetro. La policy lee el usuario y sus memberships de DynamoDB en cada
+  pedido, sin caché.
+- En una sede vale también el rol que la persona tiene en su organización.
+  Sin membership sobre el recurso responde 404, no 403, para no revelar qué
+  existe en otras cuentas.
+
+## Ciclo de trabajo
+
+Este archivo es el mapa: dice dónde está cada cosa y qué no se negocia. El
+detalle vive en `docs/spec/<slug>/` y en el código, y lo que se puede comprobar
+lo comprueban las herramientas, no este texto.
+
+1. **Lo ambiguo se resuelve en la spec.** Si no responde algo que cambia el
+   comportamiento, se pregunta al humano antes del código. Las decisiones
+   técnicas (capas, archivos, permisos) las toma quien implementa, salvo los
+   ítems y los índices nuevos de DynamoDB: se acuerdan con el humano, y su
+   clave entra primero en `src/dynamodb/keys.ts`.
+2. **Después de cada cambio, los tres sensores**, hasta que pasan los tres:
+
+   ```bash
+   pnpm typecheck   # tipos
+   pnpm check       # formato y lint de Biome; `pnpm format` arregla el formato
+   pnpm test        # síntesis de CDK, casos de uso, criterios y arquitectura
+   ```
+
+   `pnpm test` sintetiza el stack con props de prueba, sin `.env`, sin
+   credenciales y sin empaquetar las Lambdas: prueba la infraestructura sin
+   desplegar, pero no el bundling con esbuild. También corre
+   `test/architecture.test.ts` (quién importa a quién) y las pruebas de
+   contrato entre subdominios (`contracts.test.ts`). Un sensor en rojo se arregla en
+   la causa; no se apaga con `biome-ignore`, `@ts-expect-error` o `skip` para
+   que pase.
+3. **Al terminar, el informe:** qué sensores corriste y su resultado, y qué
+   quedó sin verificar (el bundling, un despliegue). Con uno en rojo, no está
+   terminado.
+4. **Un error que se repite pide un sensor, no un párrafo.** Si una regla se
+   rompe dos veces, se vuelve una prueba en `test/` o una regla de Biome, con
+   un mensaje que diga cómo corregirla, como hace `test/architecture.test.ts`
+   con las dependencias entre subdominios.
+5. **El mapa no miente.** Si un cambio deja falso algo de este archivo, se
+   corrige en el mismo PR.
+
+Commits y títulos de PR en inglés, con Conventional Commits y el scope
+`backend-infra` (`feat(backend-infra): …`).
 
 `pnpm cdk …` carga `.env` con `dotenv-cli`. Para crearlo, copia `.env.example`.
 En GitHub Actions las variables llegan del entorno; dotenv no pisa las que ya
