@@ -1,13 +1,17 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import Link from "next/link";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { AuthCard, TEXT_LINK_CLASS } from "@/components/common/auth-card";
 import { Input, PasswordInput } from "@/components/common/form";
 import { Button } from "@/components/ui/button";
 import { useFocusFirstInvalid } from "@/hooks/useFocusFirstInvalid";
+import {
+  type SignInFailure,
+  signInAction,
+} from "@/lib/actions/session/sign-in.action";
 import { authClient } from "@/lib/auth/client";
 import { hasErrors, validateEmail } from "@/lib/auth/form-validation";
 import { safeInternalPath } from "@/lib/auth/safe-internal-path";
@@ -26,7 +30,15 @@ const ACCOUNT_CREATED_NOTICE =
 const GENERIC_ERROR =
   "No pudimos iniciar sesión. Revisa tu conexión y vuelve a intentarlo.";
 
+const SERVERLESS_FAILURE_MESSAGES: Record<SignInFailure, string> = {
+  "wrong-credentials": WRONG_CREDENTIALS_ERROR,
+  "too-many-attempts": TOO_MANY_ATTEMPTS_ERROR,
+  failed: GENERIC_ERROR,
+};
+
 interface Props {
+  /** Con `BACKEND=serverless`, inicia sesión con Cognito desde el servidor. */
+  serverless?: boolean;
   /** Ruta a la que volver tras iniciar sesión (la que el usuario intentaba abrir). */
   callbackUrl?: string;
   /** Llegó de crear su contraseña nueva (`?reset=ok`). */
@@ -56,6 +68,7 @@ function signInErrorMessage(error: { code?: string; status: number }) {
 }
 
 export function LoginForm({
+  serverless,
   callbackUrl,
   passwordReset,
   accountCreated,
@@ -91,6 +104,10 @@ export function LoginForm({
     if (hasErrors(errors)) return;
 
     setPending(true);
+    if (serverless) {
+      await signInWithCognito(email, password);
+      return;
+    }
     try {
       const { data, error } = await authClient.signIn.email({
         email,
@@ -111,6 +128,27 @@ export function LoginForm({
       }
       setSubmitError(signInErrorMessage(error));
     } catch {
+      setSubmitError(GENERIC_ERROR);
+    }
+    setPending(false);
+  }
+
+  // La clave de backend-infra y los tokens no pueden pasar por el navegador:
+  // el login es una server action (D-5 de docs/features/sesion-cognito/plan.md).
+  async function signInWithCognito(email: string, password: string) {
+    try {
+      const failure = await signInAction(
+        email,
+        password,
+        callback ?? undefined,
+      );
+      // Sin fallo, la action redirige y el formulario se desmonta.
+      if (!failure) return;
+      setSubmitError(SERVERLESS_FAILURE_MESSAGES[failure]);
+    } catch (error) {
+      // El `redirect()` de la action llega aquí como un error que Next tiene
+      // que recibir para navegar.
+      unstable_rethrow(error);
       setSubmitError(GENERIC_ERROR);
     }
     setPending(false);

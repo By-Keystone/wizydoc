@@ -13,6 +13,7 @@ const tokensIssuedByEmail = new Map();
 // token → correo. Un ID token o un refresh token que no está aquí no sirve.
 const emailByIdToken = new Map();
 const emailByRefreshToken = new Map();
+const passwordByEmail = new Map();
 const SESSION_EXPIRED_MESSAGE = "Tu sesión venció. Inicia sesión de nuevo.";
 
 const NO_SESSION_EMAIL_PREFIX = "sinsesion";
@@ -174,7 +175,10 @@ const server = createServer(async (request, response) => {
     const isTokenOfThisEmail =
       verificationToken !== "" &&
       verificationToken === tokensIssuedByEmail.get(email);
-    const session = { ...issueTokens(email), refreshToken: newToken() };
+    const isConfirmed = isTokenOfThisEmail && !forcedStatus;
+    const session = isConfirmed
+      ? { ...issueTokens(email), refreshToken: newToken() }
+      : undefined;
     requests.push({
       path: url.pathname,
       email,
@@ -182,7 +186,7 @@ const server = createServer(async (request, response) => {
       bodyKeys: Object.keys(body).sort(),
       realIp: request.headers["x-real-ip"],
       userAgent: request.headers["user-agent"],
-      session: isTokenOfThisEmail && !forcedStatus ? session : undefined,
+      session,
     });
 
     if (forcedStatus) return rejectForced(response, forcedStatus);
@@ -191,10 +195,29 @@ const server = createServer(async (request, response) => {
     }
     tokensIssuedByEmail.delete(email);
     emailByRefreshToken.set(session.refreshToken, email);
+    passwordByEmail.set(email, body.password);
     if (email.startsWith(NO_SESSION_EMAIL_PREFIX)) {
       response.writeHead(204);
       return response.end();
     }
+    return sendJson(response, 200, session);
+  }
+
+  if (request.method === "POST" && url.pathname === "/api/auth/sign-in") {
+    const { email = "", password = "" } = await readBody(request);
+    requests.push({ path: url.pathname, email });
+    const forcedStatus = forcedStatusFor(email);
+    if (forcedStatus) return rejectForced(response, forcedStatus);
+    if (
+      !passwordByEmail.has(email) ||
+      passwordByEmail.get(email) !== password
+    ) {
+      return sendJson(response, 401, {
+        message: "Correo o contraseña incorrectos.",
+      });
+    }
+    const session = { ...issueTokens(email), refreshToken: newToken() };
+    emailByRefreshToken.set(session.refreshToken, email);
     return sendJson(response, 200, session);
   }
 
