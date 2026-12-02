@@ -86,8 +86,8 @@
 <body>
 <div class="proto">
   <aside class="panel" aria-label="Controles del prototipo">
-    <h1>Onboarding · Pasos 1 y 2</h1>
-    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, partes 2 y 3 (pasos 1 y 2). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
+    <h1>Onboarding · Pasos 1 a 3</h1>
+    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, partes 2 a 4 (pasos 1 a 3). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
 
     <h2>Respuesta del backend al pulsar «Continuar»</h2>
     <label><input type="radio" name="backend" value="ok" checked> 200: guarda y pasa al paso siguiente</label>
@@ -106,6 +106,7 @@
         <li>Nada coral en el onboarding (decisión de primer-uso).</li>
         <li>«Tu plan»: los cuatro planes uno debajo del otro, Gratis elegido y los de pago deshabilitados, con el aviso de la beta (D-8).</li>
         <li>«Atrás» vuelve a «Tus datos» con lo guardado (D-10).</li>
+        <li>«Tu consultorio»: el nombre sugerido con el nombre guardado (D-13); lo escrito no se pierde al ir y volver con «Atrás» (D-14).</li>
       </ul>
     </div>
   </aside>
@@ -193,13 +194,43 @@
           <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
         </div>
 
-        <div class="card next" id="step3" hidden>
-          <div class="progress" style="text-align:left">
+        <div class="card" id="step3" hidden>
+          <div class="progress">
             <div class="progress-label">Paso 3 de 4</div>
             <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span class="done"></span><span></span></div>
           </div>
-          <h1 style="text-align:left">Tu consultorio</h1>
-          <p>(Se diseña en la parte 4.)</p>
+          <h1>Tu consultorio</h1>
+          <p class="desc">Tus pacientes verán estos datos al reservar.</p>
+          <form id="clinic-form" novalidate>
+            <div class="field">
+              <label for="clinic-name">Nombre del consultorio</label>
+              <input id="clinic-name" class="control" autocomplete="organization" placeholder="Consultorio Dra. Quispe">
+              <span class="error" id="clinic-name-error" hidden></span>
+            </div>
+            <div class="field">
+              <label for="address">Dirección</label>
+              <input id="address" class="control" autocomplete="street-address" placeholder="Av. José Larco 812, of. 304, Miraflores">
+              <span class="error" id="address-error" hidden></span>
+            </div>
+            <div class="field">
+              <label for="specialty">Tu especialidad</label>
+              <input id="specialty" class="control" autocomplete="off" placeholder="Dermatología">
+              <span class="error" id="specialty-error" hidden></span>
+            </div>
+            <div class="alert" role="alert" id="clinic-error" hidden>No pudimos crear tu consultorio. Intenta de nuevo.</div>
+            <button class="btn" id="clinic-submit" type="submit">Crear mi consultorio</button>
+            <button class="btn-secondary" id="clinic-back" type="button">Atrás</button>
+          </form>
+          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
+        </div>
+
+        <div class="card next" id="step4" hidden>
+          <div class="progress" style="text-align:left">
+            <div class="progress-label">Paso 4 de 4 · Opcional</div>
+            <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span class="done"></span><span class="done"></span></div>
+          </div>
+          <h1 style="text-align:left">Tu horario de atención</h1>
+          <p>(Se diseña en la parte 5.)</p>
           <button class="btn" type="button" id="back">Volver al paso 1 del prototipo</button>
         </div>
 
@@ -288,7 +319,20 @@
     }, 700);
   });
 
-  const show = (id) => ["step1", "step2", "step3", "login"].forEach((card) => { $(card).hidden = card !== id; });
+  const show = (id) => {
+    ["step1", "step2", "step3", "step4", "login"].forEach((card) => { $(card).hidden = card !== id; });
+    if (id === "step3") suggestClinicName();
+  };
+  // D-13: la sugerencia sale del nombre guardado; si el médico la editó, se respeta (D-14).
+  let lastSuggestion = "";
+  function suggestClinicName() {
+    const full = [$("name").value.trim(), $("lastName").value.trim()].filter(Boolean).join(" ");
+    const prefix = { DRA: "Consultorio de la Dra. ", DR: "Consultorio del Dr. " }[$("treatment").value] ?? "Consultorio de ";
+    const suggestion = full && (prefix + full).length <= 100 ? prefix + full : "";
+    const field = $("clinic-name");
+    if (field.value === "" || field.value === lastSuggestion) field.value = suggestion;
+    lastSuggestion = suggestion;
+  }
   const backendFails = () => document.querySelector('input[name="backend"]:checked').value === "fail";
   document.querySelectorAll(".signout").forEach((button) => button.addEventListener("click", () => show("login")));
   // «Atrás» muestra «Tus datos» con lo guardado (D-10): aquí, lo que quedó en los campos.
@@ -305,6 +349,33 @@
       if (backendFails()) { $("plan-error").hidden = false; return; }
       show("step3");
     }, 700);
+  });
+  $("clinic-back").addEventListener("click", () => show("step2"));
+  $("clinic-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    $("clinic-error").hidden = true;
+    const rules = [
+      ["clinic-name", 100, "Escribe el nombre de tu consultorio.", "El nombre del consultorio no puede tener más de 100 caracteres."],
+      ["address", 200, "Escribe la dirección de tu consultorio.", "La dirección no puede tener más de 200 caracteres."],
+      ["specialty", 100, "Escribe tu especialidad.", "La especialidad no puede tener más de 100 caracteres."],
+    ];
+    let first = null;
+    for (const [id, max, missing, tooLong] of rules) {
+      const value = $(id).value.trim();
+      const message = !value ? missing : value.length > max ? tooLong : null;
+      showError(id, message);
+      if (message && !first) first = id;
+    }
+    if (first) { $(first).focus(); return; }
+    const button = $("clinic-submit");
+    button.disabled = true;
+    button.textContent = "Creando tu consultorio…";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = "Crear mi consultorio";
+      if (backendFails()) { $("clinic-error").hidden = false; return; }
+      show("step4");
+    }, 900);
   });
   const restart = () => show("step1");
   $("back").addEventListener("click", restart);
