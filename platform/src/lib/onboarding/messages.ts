@@ -8,3 +8,12 @@ export const CHOOSE_PLAN_ERROR =
 
 export const CREATE_CLINIC_ERROR =
   "No pudimos crear tu consultorio. Intenta de nuevo.";
+
+export const LOAD_CLINIC_ERROR =
+  "No pudimos cargar tu consultorio. Intenta de nuevo.";
+export const SAVE_SCHEDULE_ERROR =
+  "No pudimos guardar tu horario. Intenta de nuevo.";
+export const FINISH_ONBOARDING_ERROR =
+  "No pudimos terminar la configuración. Intenta de nuevo.";
+export const EMPTY_SCHEDULE_ERROR =
+  "Agrega al menos un horario, o elige «Lo hago después».";

@@ -1,3 +1,5 @@
+import type { AvailabilityBlock } from "@/lib/api/availability/types";
+
 export type Slot = { startTime: string; endTime: string };
 export type ScheduleByDay = Record<number, Slot[]>;
 
@@ -73,4 +75,25 @@ export function validateSchedule(schedule: ScheduleByDay): ScheduleErrors {
 
 export function hasScheduleErrors(errors: ScheduleErrors): boolean {
   return Boolean(errors.total) || Object.keys(errors.rows).length > 0;
+}
+
+// De bloques a días y de vuelta. Aquí y no en el editor, que es "use client":
+// la action del onboarding también los usa en el servidor.
+export function toScheduleByDay(blocks: AvailabilityBlock[]): ScheduleByDay {
+  return blocks.reduce<ScheduleByDay>((acc, b) => {
+    const slots = acc[b.dayOfWeek] ?? [];
+    slots.push({ startTime: b.startTime, endTime: b.endTime });
+    acc[b.dayOfWeek] = slots;
+    return acc;
+  }, {});
+}
+
+export function toBlocks(schedule: ScheduleByDay): AvailabilityBlock[] {
+  return Object.entries(schedule).flatMap(([day, slots]) =>
+    slots.map((slot) => ({
+      dayOfWeek: Number(day),
+      startTime: slot.startTime,
+      endTime: slot.endTime,
+    })),
+  );
 }

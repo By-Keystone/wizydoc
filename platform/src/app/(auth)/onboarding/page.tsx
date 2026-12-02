@@ -4,10 +4,18 @@ import { getOnboardingMode } from "@/lib/auth/onboarding-mode";
 import type { OnboardingStep } from "@/lib/auth/onboarding-step";
 import { OnboardingForm } from "./onboarding-form";
 import { OnboardingStepCard } from "./steps/onboarding-step-card";
+import { scheduleApi } from "@/lib/api/schedule";
 import { suggestedClinicName } from "@/lib/onboarding/clinic";
+import { ApiError } from "@/lib/api/errors";
+import { Button } from "@/components/ui/button";
+import { onboardingClinicId } from "@/lib/onboarding/finish";
+import { LOAD_CLINIC_ERROR } from "@/lib/onboarding/messages";
+import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ClinicStep } from "./steps/clinic-step";
 import { PersonalDataStep } from "./steps/personal-data-step";
 import { PlanStep } from "./steps/plan-step";
+import { ScheduleStep } from "./steps/schedule-step";
 
 // Con «Atrás», «Tus datos» se puede volver a ver hasta crear el consultorio;
 // después, los datos se cambian en «Mi perfil» (D-10 del plan).
@@ -19,6 +27,17 @@ const STEPS_BEFORE_CLINIC: readonly (OnboardingStep | null)[] = [
 function wantsPersonalData(me: Me, step: string | undefined) {
   if (me.onboardingStep === "PERSONAL_DATA") return true;
   return step === "datos" && STEPS_BEFORE_CLINIC.includes(me.onboardingStep);
+}
+
+// La sede del paso 4 (D-19). Con la sesión vencida, a `/login`; si falla o
+// no hay sede, `null` y la página ofrece reintentar.
+async function scheduleClinicId(): Promise<string | null> {
+  try {
+    return await onboardingClinicId();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) redirect("/login");
+    return null;
+  }
 }
 
 export default async function OnboardingPage({
@@ -89,6 +108,39 @@ export default async function OnboardingPage({
         </OnboardingStepCard>
       );
     }
+  }
+
+  if (me?.onboardingStep === "SCHEDULE") {
+    const clinicId = await scheduleClinicId();
+    if (!clinicId) {
+      // Sin sede no hay dónde guardar el horario. No se redirige a esta misma
+      // página, que entraría en bucle: se ofrece reintentar.
+      return (
+        <OnboardingStepCard
+          step={4}
+          title="Tu horario de atención"
+          description={LOAD_CLINIC_ERROR}
+          email={me.email}
+        >
+          <Button asChild className="w-full">
+            <Link href="/onboarding">Intentar de nuevo</Link>
+          </Button>
+        </OnboardingStepCard>
+      );
+    }
+    // Si ya guardó un horario y volvió, se muestra. Si no se puede leer, el
+    // editor empieza vacío: guardar lo reemplaza igual.
+    const saved = await scheduleApi.getMine(clinicId).catch(() => null);
+    return (
+      <OnboardingStepCard
+        step={4}
+        title="Tu horario de atención"
+        description="Tus pacientes solo podrán reservar en estos horarios."
+        email={me.email}
+      >
+        <ScheduleStep saved={saved ?? []} />
+      </OnboardingStepCard>
+    );
   }
 
   const mode = await getOnboardingMode();

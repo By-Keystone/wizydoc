@@ -28,8 +28,6 @@ async function planRequestsFor(
 const planOption = (page: Page, name: string) =>
   page.getByRole("radio", { name, exact: true });
 
-// Mientras «Tu consultorio» no tenga su parte, el paso CLINIC (y SCHEDULE)
-// muestra el formulario de primer-uso, con este título.
 const clinicHeading = (page: Page) =>
   page.getByRole("heading", { name: "Tu consultorio" });
 
@@ -132,7 +130,9 @@ test("con el consultorio ya creado, /onboarding?paso=datos no muestra «Tus dato
 
   await page.goto("/onboarding?paso=datos");
 
-  await expect(clinicHeading(page)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Tu horario de atención" }),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Tus datos" })).toBeHidden();
 });
 
