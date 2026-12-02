@@ -1,10 +1,9 @@
-import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
+import type { APIRequestContext, BrowserContext } from "@playwright/test";
 import { FAKE_BACKEND_URL } from "../support/env";
+import { signUpServerless as signUp } from "../support/serverless-sign-up";
 import { expect, test } from "../support/test";
 import { uniqueEmail } from "../support/users";
 
-const CORRECT_CODE = "482913";
-const PASSWORD = "Consulta-Miraflores-2026";
 const SESSION_COOKIES = [
   "session_id_token",
   "session_access_token",
@@ -15,18 +14,6 @@ interface RecordedRequest {
   path: string;
   email: string;
   authorization?: string;
-}
-
-async function signUp(page: Page, email: string) {
-  await page.goto("/register");
-  await page.getByLabel("Correo electrónico", { exact: true }).fill(email);
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await page
-    .getByLabel("Código de 6 dígitos", { exact: true })
-    .pressSequentially(CORRECT_CODE);
-  await page.getByLabel("Contraseña", { exact: true }).fill(PASSWORD);
-  await page.getByRole("button", { name: "Crear cuenta", exact: true }).click();
-  await page.waitForURL(/\/onboarding$/);
 }
 
 async function requestsFor(
