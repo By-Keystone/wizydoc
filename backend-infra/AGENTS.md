@@ -82,18 +82,21 @@ lo comprueban las herramientas, no este texto.
 1. **Lo ambiguo se resuelve en la spec.** Si no responde algo que cambia el
    comportamiento, se pregunta al humano antes del código. Las decisiones
    técnicas (capas, archivos, permisos) las toma quien implementa, salvo los
-   ítems nuevos de DynamoDB, que se acuerdan con el humano.
+   ítems y los índices nuevos de DynamoDB: se acuerdan con el humano, y su
+   clave entra primero en `src/dynamodb/keys.ts`.
 2. **Después de cada cambio, los tres sensores**, hasta que pasan los tres:
 
    ```bash
    pnpm typecheck   # tipos
    pnpm check       # formato y lint de Biome; `pnpm format` arregla el formato
-   pnpm test        # síntesis de CDK, casos de uso y criterios de la spec
+   pnpm test        # síntesis de CDK, casos de uso, criterios y arquitectura
    ```
 
    `pnpm test` sintetiza el stack con props de prueba, sin `.env`, sin
    credenciales y sin empaquetar las Lambdas: prueba la infraestructura sin
-   desplegar, pero no el bundling con esbuild. Un sensor en rojo se arregla en
+   desplegar, pero no el bundling con esbuild. También corre
+   `test/architecture.test.ts` (quién importa a quién) y las pruebas de
+   contrato entre subdominios (`contracts.test.ts`). Un sensor en rojo se arregla en
    la causa; no se apaga con `biome-ignore`, `@ts-expect-error` o `skip` para
    que pase.
 3. **Al terminar, el informe:** qué sensores corriste y su resultado, y qué
@@ -101,7 +104,8 @@ lo comprueban las herramientas, no este texto.
    terminado.
 4. **Un error que se repite pide un sensor, no un párrafo.** Si una regla se
    rompe dos veces, se vuelve una prueba en `test/` o una regla de Biome, con
-   un mensaje que diga cómo corregirla.
+   un mensaje que diga cómo corregirla, como hace `test/architecture.test.ts`
+   con las dependencias entre subdominios.
 5. **El mapa no miente.** Si un cambio deja falso algo de este archivo, se
    corrige en el mismo PR.
 
