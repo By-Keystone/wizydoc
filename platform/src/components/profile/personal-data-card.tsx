@@ -10,18 +10,13 @@ import {
 } from "@/lib/actions/user/update-my-profile.action";
 import { fieldError } from "@/lib/actions/types";
 import type { MyProfile } from "@/lib/api/user/types";
+import { TREATMENT_OPTIONS } from "@/lib/treatment";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ProfileCard } from "./profile-card";
 
 const FORM_ID = "personal-data-form";
 const DEFAULT_COUNTRY_CODE = "+51";
-
-const TREATMENT_OPTIONS = [
-  { label: "Sin tratamiento", value: "" },
-  { label: "Dr.", value: "DR" },
-  { label: "Dra.", value: "DRA" },
-];
 
 const DISABLED_CLASSES =
   "disabled:border-gray-200 disabled:bg-gray-50 disabled:text-brand-ink";

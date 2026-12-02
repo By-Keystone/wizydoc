@@ -14,4 +14,10 @@ export const sessionApi = {
     });
     return cognitoTokensSchema.parse(await response.json());
   },
+  // Responde 204 también si el refresh token ya no servía.
+  signOut: (refreshToken: string) =>
+    backendFetch("/api/auth/sign-out", {
+      method: "POST",
+      body: { refreshToken },
+    }),
 };

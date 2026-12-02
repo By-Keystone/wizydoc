@@ -16,6 +16,8 @@ interface AuthCardProps {
   icon?: LucideIcon;
   tone?: keyof typeof ICON_TONES;
   titleRef?: Ref<HTMLHeadingElement>;
+  /** Va antes del título, como el avance del onboarding. */
+  header?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
 }
@@ -26,6 +28,7 @@ export function AuthCard({
   icon: Icon,
   tone = "brand",
   titleRef,
+  header,
   footer,
   children,
 }: AuthCardProps) {
@@ -49,6 +52,7 @@ export function AuthCard({
           <Icon className={cn("h-7 w-7", iconTone.glyph)} />
         </div>
       )}
+      {header}
       {title && (
         <div className={isMessage ? undefined : "mb-8"}>
           <h1
