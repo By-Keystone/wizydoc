@@ -22,6 +22,7 @@ import {
 } from "./organization.mappers";
 
 const CONDITION_FAILED = "ConditionalCheckFailed";
+const TRANSACTION_CONFLICT = "TransactionConflict";
 
 const cancellationCodes = (error: unknown): (string | undefined)[] =>
   error instanceof TransactionCanceledException
@@ -103,7 +104,10 @@ export class OrganizationRepository implements IOrganizations {
       );
       return "created";
     } catch (error) {
-      if (cancellationCodes(error)[nameIndex] === CONDITION_FAILED) {
+      // Con un doble clic, el pedido que pierde choca con el nombre que el otro
+      // está escribiendo (TransactionConflict): también es un nombre tomado.
+      const nameCode = cancellationCodes(error)[nameIndex];
+      if (nameCode === CONDITION_FAILED || nameCode === TRANSACTION_CONFLICT) {
         return "name-taken";
       }
       throw error;

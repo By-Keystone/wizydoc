@@ -88,7 +88,7 @@ test("POST /api/organizations crea la organización, la sede, la membership ADMI
   );
 });
 
-test("el mismo pedido de crear una organización, repetido dentro de 24 horas, crea una sola y responde las dos veces el mismo 201, con los mismos ids", async () => {
+test("repetir el pedido idéntico del onboarding sigue respondiendo lo mismo que la primera vez: crea una sola organización y responde las dos veces el mismo 201, con los mismos ids", async () => {
   const { call, organizations } = organizationFlow();
 
   const first = await call();

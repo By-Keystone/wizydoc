@@ -197,7 +197,7 @@ test("la organización vacía, la membership ADMIN de quien la crea y su nombre 
   }
 });
 
-test("crear una organización vacía con un nombre tomado no escribe nada; otro error se propaga", async () => {
+test("crear una organización vacía con un nombre tomado, o que otro pedido está tomando, no escribe nada; otro error se propaga", async () => {
   const accountOrganization = createAccountOrganization(
     { creatorUserId: OWNER_ID, accountId: ACCOUNT_ID, name: "Clínica Larco" },
     NOW,
@@ -205,11 +205,22 @@ test("crear una organización vacía con un nombre tomado no escribe nada; otro 
   const taken = capturingClient({
     failure: canceled(["None", "None", "ConditionalCheckFailed"]),
   });
+  // Un doble clic: el otro pedido está escribiendo el mismo nombre.
+  const racing = capturingClient({
+    failure: canceled(["None", "None", "TransactionConflict"]),
+  });
   const failing = capturingClient({ failure: new Error("Throttling") });
 
   assert.equal(
     await new OrganizationRepository(
       taken.client,
+      "MainTable",
+    ).createAccountOrganization(accountOrganization),
+    "name-taken",
+  );
+  assert.equal(
+    await new OrganizationRepository(
+      racing.client,
       "MainTable",
     ).createAccountOrganization(accountOrganization),
     "name-taken",

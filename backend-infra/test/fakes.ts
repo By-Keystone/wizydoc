@@ -703,6 +703,8 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
   readonly requested: string[][] = [];
   // Las cuentas que ya tienen alguna organización.
   readonly accountsWithOrganizations = new Set<string>();
+  // Sedes recién creadas que el índice de su organización todavía no devuelve.
+  readonly notYetIndexedClinics = new Set<string>();
   failOnRead = false;
 
   async findClinics(clinicIds: string[]): Promise<ClinicInOrganization[]> {
@@ -735,7 +737,11 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
     this.requested.push(organizationIds);
     return organizationIds.flatMap((id) => {
       const organization = this.organizations.get(id);
-      return organization ? [organization] : [];
+      if (!organization) return [];
+      const clinics = organization.clinics.filter(
+        ({ id: clinicId }) => !this.notYetIndexedClinics.has(clinicId),
+      );
+      return [{ ...organization, clinics }];
     });
   }
 }

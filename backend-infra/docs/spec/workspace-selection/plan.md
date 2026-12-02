@@ -12,13 +12,20 @@ desde ahora, del nombre de cada organización.
 
 - La clave sale de `organizationNameSk` en `src/dynamodb/keys.ts`, y el nombre
   normalizado de `normalizeOrganizationName`
-  (`domain/organization-name.ts`): sin tildes (NFD sin diacríticos),
+  (`domain/organization-name.ts`): sin las marcas que se combinan con una letra
+  (tildes, diéresis), salvo la de la ñ («Peña» y «Pena» son distintos),
   minúsculas y un solo espacio entre palabras.
 - Va en la partición de la cuenta, junto a la cuenta y su plan: la condición
   de la transacción es la regla del nombre único.
 - Sin índices nuevos. «¿La cuenta ya tiene organizaciones?» usa GSI1
   (`ACCOUNT#<id>` / `begins_with ORG#`, `Limit 1`), que ya indexa las
   organizaciones por cuenta.
+
+- **Riesgo aceptado:** IAM sólo acota por partición (`LeadingKeys`), así que
+  las dos Lambdas que escriben el nombre pueden escribir en toda la partición
+  `ACCOUNT#*`, donde también están la cuenta y su plan. Lo frena la condición
+  `attribute_not_exists(PK)` de cada `Put`, y `SetSubscriptionFunction` ya
+  tenía ese permiso. La clave en la partición de la cuenta la acordó el humano.
 
 ## Rutas
 
@@ -45,7 +52,14 @@ desde ahora, del nombre de cada organización.
     distinguir mayúsculas.
   - `CreateAccountOrganizationUseCase`: `ADMIN` de una organización de la
     cuenta (de las memberships de la policy, sin leer nada más) o dueño sin
-    organizaciones; crea y traduce `name-taken`.
+    organizaciones; crea y traduce `name-taken`. La rama del dueño sin
+    organizaciones hoy no se alcanza (la ruta exige el onboarding terminado, y
+    terminarlo exige una organización); se mantiene porque es la regla del api
+    de Railway y vale si algún día se borran organizaciones.
+  - `ListMembershipsUseCase` sólo usa las memberships de la cuenta de la
+    sesión, y lee las sedes directas a la vez que las organizaciones: una sede
+    que el índice todavía no devuelve se agrega a su organización si la
+    persona es miembro de ella, en vez de salir suelta.
   - `CreateOrganizationUseCase` suma el resultado `name-taken`.
 - **Infraestructura:**
   - `OrganizationRepository.createOwnerOrganization` suma el ítem del nombre
@@ -53,7 +67,8 @@ desde ahora, del nombre de cada organización.
     cancela, se mira primero el registro (`repeated`), después el nombre
     (`name-taken`) y si no, `in-flight`.
   - `OrganizationRepository.createAccountOrganization`: organización,
-    membership y nombre en una transacción; sólo `name-taken` se traduce, el
+    membership y nombre en una transacción; `ConditionalCheckFailed` o
+    `TransactionConflict` en el nombre (un doble clic) es `name-taken`, y el
     resto se propaga (500).
   - `OrganizationDirectory` suma `findClinics`, `findOrganizationNames` (con
     lectura consistente) y `hasOrganizations`.

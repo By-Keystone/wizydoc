@@ -20,9 +20,9 @@ export const handleListMemberships = (
   handlePrivateRoute(
     event,
     authorizeRequest,
-    async ({ memberships }) =>
+    async ({ user, memberships }) =>
       noStoreJsonResponse({
-        organizations: await listMemberships.execute(memberships),
+        organizations: await listMemberships.execute(user, memberships),
       }),
     MEMBERSHIPS_FAILED,
   );

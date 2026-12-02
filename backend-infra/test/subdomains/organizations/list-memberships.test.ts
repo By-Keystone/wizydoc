@@ -166,6 +166,43 @@ test("un miembro sólo de una sede ve esa sede, con su rol directo, y la organiz
   ]);
 });
 
+test("una sede recién creada que el índice todavía no devuelve sale una sola vez, dentro de su organización y con el rol heredado", async () => {
+  const flow = listFlow([
+    membership({ role: "ADMIN" }),
+    membership({
+      resourceId: LARCO_SEDE,
+      resourceType: "CLINIC",
+      role: "DOCTOR",
+    }),
+  ]);
+  flow.directory.notYetIndexedClinics.add(LARCO_SEDE);
+
+  const { organizations } = body(await flow.call());
+
+  assert.equal(organizations.length, 1);
+  const larco = organizations[0].clinics.find(
+    ({ id }: { id: string }) => id === LARCO_SEDE,
+  );
+  assert.deepEqual(
+    { role: larco.role, accessVia: larco.accessVia, attends: larco.attends },
+    { role: "ADMIN", accessVia: "INHERITED_FROM_ORG", attends: true },
+  );
+});
+
+test("las memberships de otra cuenta no aparecen", async () => {
+  const organizations = await organizationsOf([
+    membership({ accountId: "01M6MSQWFCK15Q3X04AQEQ0S9Z" }),
+    membership({
+      resourceId: MIRAFLORES_SEDE,
+      resourceType: "CLINIC",
+      role: "DOCTOR",
+      accountId: "01M6MSQWFCK15Q3X04AQEQ0S9Z",
+    }),
+  ]);
+
+  assert.deepEqual(organizations, []);
+});
+
 test("la lista sale ordenada por nombre, organizaciones y sedes", async () => {
   const organizations = await organizationsOf([
     membership({}),

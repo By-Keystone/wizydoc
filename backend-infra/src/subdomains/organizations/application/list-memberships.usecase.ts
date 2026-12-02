@@ -1,20 +1,13 @@
 import type { ULID } from "ulid";
-import type {
-  Membership,
-  MembershipRole,
+import {
+  type Membership,
+  type MembershipRole,
+  ROLE_RANK,
 } from "../../../authorization/domain/membership.entity";
 import type {
   ClinicSummary,
   IOrganizationDirectory,
 } from "../domain/repository/organization-directory.repository";
-
-// La misma regla de la policy: en una sede vale el rol más alto entre el
-// directo y el heredado de su organización.
-const ROLE_RANK: Record<MembershipRole, number> = {
-  ADMIN: 100,
-  DOCTOR: 50,
-  USER: 10,
-};
 
 export interface ClinicAccess extends ClinicSummary {
   role: MembershipRole;
@@ -42,78 +35,101 @@ const byName = <T extends { name: string }>(a: T, b: T): number =>
 export class ListMembershipsUseCase {
   constructor(private readonly directory: IOrganizationDirectory) {}
 
-  async execute(memberships: Membership[]): Promise<OrganizationAccess[]> {
+  async execute(
+    { accountId }: { accountId: ULID },
+    memberships: Membership[],
+  ): Promise<OrganizationAccess[]> {
+    // Sólo las de la cuenta de la sesión: hoy no hay memberships en otra
+    // cuenta, pero esta ruta no debe mostrar sedes de otro consultorio.
     const organizationRoles = new Map<ULID, MembershipRole>();
     const clinicRoles = new Map<ULID, MembershipRole>();
-    for (const { resourceId, resourceType, role } of memberships) {
+    for (const membership of memberships) {
+      if (membership.accountId !== accountId) continue;
       const roles =
-        resourceType === "ORGANIZATION" ? organizationRoles : clinicRoles;
-      roles.set(resourceId, role);
+        membership.resourceType === "ORGANIZATION"
+          ? organizationRoles
+          : clinicRoles;
+      roles.set(membership.resourceId, membership.role);
     }
 
-    const organizations = await this.directory.findWithClinics([
-      ...organizationRoles.keys(),
+    // Las sedes directas se leen todas, a la vez que las organizaciones: una
+    // sede recién creada puede no salir todavía del índice de su organización
+    // y no debe quedar suelta si la persona es miembro de esa organización.
+    const [organizations, directClinics] = await Promise.all([
+      this.directory.findWithClinics([...organizationRoles.keys()]),
+      this.directory.findClinics([...clinicRoles.keys()]),
     ]);
-    const clinicIdsInOrganizations = new Set(
-      organizations.flatMap(({ clinics }) => clinics.map(({ id }) => id)),
-    );
-    const looseClinics = await this.directory.findClinics(
-      [...clinicRoles.keys()].filter((id) => !clinicIdsInOrganizations.has(id)),
-    );
 
-    const access = (
+    const inherited = (
       clinic: ClinicSummary,
-      inheritedRole: MembershipRole | undefined,
+      organizationRole: MembershipRole,
     ): ClinicAccess => {
       const directRole = clinicRoles.get(clinic.id);
-      const isInherited =
-        inheritedRole !== undefined &&
-        (directRole === undefined ||
-          ROLE_RANK[inheritedRole] > ROLE_RANK[directRole]);
+      const isDirectHigher =
+        directRole !== undefined &&
+        ROLE_RANK[directRole] >= ROLE_RANK[organizationRole];
       return {
         id: clinic.id,
         name: clinic.name,
         address: clinic.address,
-        role: isInherited ? inheritedRole : (directRole as MembershipRole),
-        accessVia: isInherited ? "INHERITED_FROM_ORG" : "DIRECT",
+        role: isDirectHigher ? directRole : organizationRole,
+        accessVia: isDirectHigher ? "DIRECT" : "INHERITED_FROM_ORG",
         attends: directRole === "DOCTOR",
       };
     };
 
-    const result: OrganizationAccess[] = organizations.map(
-      ({ id, name, clinics }) => {
-        const role = organizationRoles.get(id) ?? null;
-        return {
-          id,
-          name,
-          role,
-          clinics: clinics.map((clinic) => access(clinic, role ?? undefined)),
-        };
-      },
-    );
+    const result = new Map<ULID, OrganizationAccess>();
+    for (const { id, name, clinics } of organizations) {
+      const role = organizationRoles.get(id);
+      if (!role) continue;
+      result.set(id, {
+        id,
+        name,
+        role,
+        clinics: clinics.map((clinic) => inherited(clinic, role)),
+      });
+    }
+
+    const looseClinics: ClinicAccess[] = [];
+    const looseOrganizationOf = new Map<ULID, ULID>();
+    for (const clinic of directClinics) {
+      const role = clinicRoles.get(clinic.id);
+      const organization = result.get(clinic.organizationId);
+      if (!role) continue;
+      if (organization?.role) {
+        // De su organización, aunque el índice todavía no la devuelva.
+        if (!organization.clinics.some(({ id }) => id === clinic.id)) {
+          organization.clinics.push(inherited(clinic, organization.role));
+        }
+        continue;
+      }
+      looseClinics.push({
+        id: clinic.id,
+        name: clinic.name,
+        address: clinic.address,
+        role,
+        accessVia: "DIRECT",
+        attends: role === "DOCTOR",
+      });
+      looseOrganizationOf.set(clinic.id, clinic.organizationId);
+    }
 
     // Las sedes de quien es miembro sólo de ellas, con su organización sin rol.
-    const looseByOrganization = new Map<ULID, ClinicSummary[]>();
-    for (const clinic of looseClinics) {
-      const clinics = looseByOrganization.get(clinic.organizationId) ?? [];
-      clinics.push(clinic);
-      looseByOrganization.set(clinic.organizationId, clinics);
-    }
-    const names = await this.directory.findOrganizationNames([
-      ...looseByOrganization.keys(),
-    ]);
+    const looseOrganizationIds = [...new Set(looseOrganizationOf.values())];
+    const names =
+      await this.directory.findOrganizationNames(looseOrganizationIds);
     for (const { id, name } of names) {
-      result.push({
+      result.set(id, {
         id,
         name,
         role: null,
-        clinics: (looseByOrganization.get(id) ?? []).map((clinic) =>
-          access(clinic, undefined),
+        clinics: looseClinics.filter(
+          (clinic) => looseOrganizationOf.get(clinic.id) === id,
         ),
       });
     }
 
-    return result
+    return [...result.values()]
       .map((organization) => ({
         ...organization,
         clinics: [...organization.clinics].sort(byName),

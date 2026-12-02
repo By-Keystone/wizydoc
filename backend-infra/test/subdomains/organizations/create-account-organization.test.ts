@@ -169,6 +169,16 @@ test("un nombre que ya existe en la cuenta, aunque cambien mayúsculas, tildes o
   assert.equal(flow.organizations.createdEmpty.length, 1);
 });
 
+test("la ñ no cuenta como tilde: «Peña» y «Pena» son nombres distintos", async () => {
+  const flow = createFlow({ memberships: [adminOf(buildUser().accountId)] });
+
+  const first = await flow.call(bodyEvent({ name: "Consultorio Peña" }));
+  const second = await flow.call(bodyEvent({ name: "Consultorio Pena" }));
+
+  assert.equal(first.statusCode, 201);
+  assert.equal(second.statusCode, 201);
+});
+
 test("el mismo nombre en otra cuenta sí se puede usar", async () => {
   const organizations = new InMemoryOrganizations();
   const ownAccount = createFlow({
