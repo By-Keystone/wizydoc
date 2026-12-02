@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="es-PE">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototipo: onboarding por pasos — Paso 1, «Tus datos»</title>
+<style>
+  :root {
+    --teal: #0C7E75;
+    --teal-dark: #0B4F49;
+    --ink: #1F2A2A;
+    --gray: #5C6B6A;
+    --surface: #EFF5F4;
+    --red: #b91c1c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: #e5e7eb;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; }
+  :focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+
+  /* ---------- Barra del prototipo (no es parte de la app) ---------- */
+  .proto { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 100vh; }
+  .panel { background: #fff; border-right: 1px solid #d1d5db; padding: 20px; }
+  .panel h1 { font-size: 15px; margin: 0; color: var(--teal-dark); }
+  .panel p { font-size: 12.5px; color: var(--gray); line-height: 1.45; }
+  .panel h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--teal); margin: 18px 0 8px; }
+  .panel label { display: flex; gap: 8px; font-size: 13px; padding: 4px 0; cursor: pointer; }
+  .note { font-size: 11.5px; color: var(--gray); background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 8px 10px; margin-top: 12px; line-height: 1.45; }
+  .note ul { margin: 4px 0 0; padding-left: 16px; }
+  .stage { display: flex; justify-content: center; padding: 28px 16px 40px; }
+  .device { width: 375px; border: 8px solid #1f2937; border-radius: 28px; overflow: hidden; background: var(--surface); }
+  .urlbar { padding: 6px 12px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; font: 12px ui-monospace, Menlo, monospace; color: var(--gray); text-align: center; }
+  .screen { min-height: 740px; padding: 24px 16px; display: flex; flex-direction: column; align-items: center; }
+  .logo { font-weight: 700; color: var(--teal-dark); margin-bottom: 20px; }
+
+  /* ---------- La app: AuthCard ---------- */
+  .card { width: 100%; background: #fff; border: 1px solid #e5e7eb; border-radius: 16px; box-shadow: 0 20px 25px -5px rgba(0,0,0,.1); padding: 20px; }
+  .progress { margin-bottom: 18px; }
+  .progress-label { font-size: 12.5px; color: var(--gray); font-weight: 500; }
+  .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 6px; }
+  .bars span { height: 4px; border-radius: 2px; background: #e5e7eb; }
+  .bars span.done { background: var(--teal); }
+  .card h1 { font-size: 24px; color: var(--teal-dark); margin: 0; }
+  .card .desc { font-size: 14px; color: var(--gray); margin: 4px 0 24px; }
+  .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 14px; }
+  .field > label { font-size: 14px; font-weight: 500; color: var(--gray); }
+  .control { border: 1px solid #d1d5db; border-radius: 8px; padding: 9px 12px; font-size: 14px; background: #fff; width: 100%; }
+  .control[aria-invalid="true"], .tel[aria-invalid="true"] { border-color: var(--red); }
+  .tel { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
+  .tel span { padding: 9px 10px; background: #f9fafb; border-right: 1px solid #d1d5db; font-size: 14px; color: var(--gray); }
+  .tel input { border: 0; padding: 9px 12px; flex: 1; min-width: 0; font-size: 14px; }
+  .tel input:focus { outline: none; }
+  .tel:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
+  .help { font-size: 12px; color: var(--gray); line-height: 1.35; }
+  .error { font-size: 12.5px; color: var(--red); }
+  .preview { font-size: 13px; color: var(--gray); margin: 4px 0 18px; overflow-wrap: anywhere; }
+  .preview b { color: var(--ink); }
+  .alert { background: #fef2f2; color: var(--red); border-radius: 8px; padding: 8px 12px; font-size: 14px; margin-bottom: 12px; }
+  .btn { width: 100%; border: 0; border-radius: 8px; background: var(--teal); color: #fff; font-weight: 600; padding: 11px; cursor: pointer; }
+  .btn[disabled] { opacity: .6; cursor: default; }
+  .foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid #f3f4f6; font-size: 13px; color: var(--gray); text-align: center; overflow-wrap: anywhere; }
+  .foot button { border: 0; background: none; color: var(--teal); font-weight: 500; cursor: pointer; padding: 8px 2px; }
+  .next { text-align: center; padding: 30px 6px; }
+  .next p { color: var(--gray); font-size: 14px; }
+
+  @media (max-width: 760px) { .proto { grid-template-columns: 1fr; } .panel { border-right: 0; border-bottom: 1px solid #d1d5db; } }
+</style>
+</head>
+<body>
+<div class="proto">
+  <aside class="panel" aria-label="Controles del prototipo">
+    <h1>Onboarding · Paso 1, «Tus datos»</h1>
+    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, parte 2. Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
+
+    <h2>Respuesta del backend al pulsar «Continuar»</h2>
+    <label><input type="radio" name="backend" value="ok" checked> 200: guarda y pasa a «Tu plan»</label>
+    <label><input type="radio" name="backend" value="fail"> 500 o sin red</label>
+
+    <h2>Atajos</h2>
+    <label><input type="checkbox" id="fill"> Llenar con «Dra. Ana Pérez»</label>
+
+    <div class="note">
+      <strong>Lo que fija este mockup</strong>
+      <ul>
+        <li>«Paso 1 de 4» con el número fijo de cada paso (D-2, a aprobar).</li>
+        <li>Celular con «+51» fijo, sin selector de país (D-3).</li>
+        <li>Errores bajo cada campo, con los textos del backend (D-4).</li>
+        <li>El correo va en el pie, con «Cerrar sesión» (D-6).</li>
+        <li>Nada coral en el onboarding (decisión de primer-uso).</li>
+      </ul>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <div class="device">
+      <div class="urlbar">app.wizydoc.app/onboarding</div>
+      <div class="screen">
+        <div class="logo">WizyDoc</div>
+
+        <div class="card" id="step1">
+          <div class="progress">
+            <div class="progress-label">Paso 1 de 4</div>
+            <div class="bars" aria-hidden="true"><span class="done"></span><span></span><span></span><span></span></div>
+          </div>
+          <h1>Tus datos</h1>
+          <p class="desc">Tus pacientes verán tu nombre al reservar.</p>
+
+          <form id="form" novalidate>
+            <div class="field">
+              <label for="treatment">Tratamiento</label>
+              <select id="treatment" class="control" aria-describedby="treatment-help">
+                <option value="">Sin tratamiento</option>
+                <option value="DR">Dr.</option>
+                <option value="DRA">Dra.</option>
+              </select>
+              <span id="treatment-help" class="help">Opcional. Sin tratamiento, tus pacientes ven solo tu nombre.</span>
+            </div>
+            <div class="field">
+              <label for="name">Nombre</label>
+              <input id="name" class="control" autocomplete="given-name">
+              <span class="error" id="name-error" hidden></span>
+            </div>
+            <div class="field">
+              <label for="lastName">Apellido</label>
+              <input id="lastName" class="control" autocomplete="family-name">
+              <span class="error" id="lastName-error" hidden></span>
+            </div>
+            <div class="field">
+              <label for="phone">Celular</label>
+              <div class="tel" id="phone-box"><span>+51</span><input id="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="987 654 321" aria-describedby="phone-help"></div>
+              <span class="error" id="phone-error" hidden></span>
+              <span id="phone-help" class="help">Para ayudarte con tu cuenta. Tus pacientes no lo ven.</span>
+            </div>
+
+            <p class="preview" id="preview" hidden>Así te verán tus pacientes: <b id="preview-name"></b></p>
+            <div class="alert" role="alert" id="server-error" hidden>No pudimos guardar tus datos. Intenta de nuevo.</div>
+            <button class="btn" id="submit" type="submit">Continuar</button>
+          </form>
+
+          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" id="signout">Cerrar sesión</button></div>
+        </div>
+
+        <div class="card next" id="step2" hidden>
+          <div class="progress" style="text-align:left">
+            <div class="progress-label">Paso 2 de 4</div>
+            <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span></span><span></span></div>
+          </div>
+          <h1 style="text-align:left">Tu plan</h1>
+          <p>(Se diseña en la parte 3.)</p>
+          <button class="btn" type="button" id="back">Volver al paso 1 del prototipo</button>
+        </div>
+
+        <div class="card next" id="login" hidden>
+          <h1>Hola de nuevo</h1>
+          <p>/login — se borraron las cookies de la sesión.</p>
+          <button class="btn" type="button" id="back2">Volver al paso 1 del prototipo</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const TREATMENT_LABEL = { DR: "Dr.", DRA: "Dra." };
+  const MOBILE = /^9\d{8}$/, LIMA = /^1\d{7}$/, PROVINCE = /^[4-8]\d{7}$/;
+  const INVALID_PHONE = "Escribe un celular de 9 dígitos que empiece con 9, o un fijo con su código de ciudad.";
+
+  function phoneError(raw) {
+    const value = raw.trim();
+    if (!value) return "Escribe tu celular.";
+    if (!/^\+?[\d\s\-()]+$/.test(value)) return INVALID_PHONE;
+    let digits = value.replace(/\D/g, "");
+    if (value.startsWith("+") && !digits.startsWith("51")) return INVALID_PHONE;
+    if (digits.startsWith("51") && (value.startsWith("+") || digits.length > 9)) digits = digits.slice(2);
+    if (MOBILE.test(digits)) return null;
+    const landline = digits.replace(/^0/, "");
+    return LIMA.test(landline) || PROVINCE.test(landline) ? null : INVALID_PHONE;
+  }
+
+  function nameError(value, missing, tooLong) {
+    const trimmed = value.trim();
+    if (!trimmed) return missing;
+    return trimmed.length > 100 ? tooLong : null;
+  }
+
+  function showError(field, message, box) {
+    const error = $(`${field}-error`);
+    error.hidden = !message;
+    error.textContent = message ?? "";
+    (box ?? $(field)).setAttribute("aria-invalid", message ? "true" : "false");
+  }
+
+  function updatePreview() {
+    const full = [$("name").value.trim(), $("lastName").value.trim()].filter(Boolean).join(" ");
+    const label = TREATMENT_LABEL[$("treatment").value];
+    $("preview").hidden = !$("name").value.trim();
+    $("preview-name").textContent = label ? `${label} ${full}` : full;
+  }
+
+  ["treatment", "name", "lastName"].forEach((id) => $(id).addEventListener("input", updatePreview));
+
+  $("fill").addEventListener("change", (event) => {
+    const on = event.target.checked;
+    $("treatment").value = on ? "DRA" : "";
+    $("name").value = on ? "Ana" : "";
+    $("lastName").value = on ? "Pérez" : "";
+    $("phone").value = on ? "987 654 321" : "";
+    updatePreview();
+  });
+
+  $("form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    $("server-error").hidden = true;
+    const errors = {
+      name: nameError($("name").value, "Escribe tu nombre.", "El nombre no puede tener más de 100 caracteres."),
+      lastName: nameError($("lastName").value, "Escribe tu apellido.", "El apellido no puede tener más de 100 caracteres."),
+      phone: phoneError($("phone").value),
+    };
+    showError("name", errors.name);
+    showError("lastName", errors.lastName);
+    showError("phone", errors.phone, $("phone-box"));
+    const first = ["name", "lastName", "phone"].find((field) => errors[field]);
+    if (first) { $(first).focus(); return; }
+
+    const button = $("submit");
+    button.disabled = true;
+    button.textContent = "Guardando…";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = "Continuar";
+      if (document.querySelector('input[name="backend"]:checked').value === "fail") {
+        $("server-error").hidden = false;
+        return;
+      }
+      $("step1").hidden = true;
+      $("step2").hidden = false;
+    }, 700);
+  });
+
+  $("signout").addEventListener("click", () => { $("step1").hidden = true; $("login").hidden = false; });
+  const restart = () => { $("step1").hidden = false; $("step2").hidden = true; $("login").hidden = true; };
+  $("back").addEventListener("click", restart);
+  $("back2").addEventListener("click", restart);
+</script>
+</body>
+</html>
