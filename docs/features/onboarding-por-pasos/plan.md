@@ -45,8 +45,7 @@ Reglas del backend (`backend-infra/src/subdomains/users/domain/value-objects/`):
   Brasil, validado con `libphonenumber-js`; sin `+` es de Perú. Se guarda en
   formato internacional. «Escribe tu celular.», «Por ahora sólo aceptamos
   números de Sudamérica.» o «Revisa el número: no es válido para ese país.».
-  Hoy, en `main`, todavía acepta sólo Perú: por eso la parte 2 va antes que el
-  paso 1.
+  Llega a `main` con la parte 1, antes que el paso 1.
 - `treatment`: `DR`, `DRA` o `null`.
 
 ## Decisiones
@@ -144,20 +143,20 @@ backend.**
 
 | Parte | Qué entrega | Se verifica con | Tamaño |
 | --- | --- | --- | --- |
-| 1 | Este plan, el mockup del paso 1 y la spec `phone-south-america`. | Lectura y Lavish. | — |
-| 2 | **`backend-infra`: el celular de Sudamérica.** `phone.vo.ts` con `libphonenumber-js` (dependencia nueva, aprobada el 2 de diciembre) y sus pruebas, una por criterio de la spec. | `typecheck`, `check` y `test` de `backend-infra`. | ~60 líneas |
-| 3 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
-| 4 | Paso 2, «Tu plan»: su sección del plan y del mockup, y el código. | — | — |
-| 5 | Paso 3, «Tu consultorio». | — | — |
-| 6 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
+| 1 | Este plan, el mockup del paso 1 y, por decisión del humano el 2 de diciembre, en el mismo PR, **el celular de Sudamérica en `backend-infra`**: la spec `phone-south-america`, `phone.vo.ts` con `libphonenumber-js` (dependencia nueva, aprobada ese día) y sus pruebas, una por criterio. | Lectura y Lavish; `typecheck`, `check` y `test` de `backend-infra`. | ~60 líneas |
+| 2 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
+| 3 | Paso 2, «Tu plan»: su sección del plan y del mockup, y el código. | — | — |
+| 4 | Paso 3, «Tu consultorio». | — | — |
+| 5 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
 
-### Archivos de la parte 2
+### Archivos de la parte 1 en `backend-infra`
 
 - `backend-infra/package.json` y su lockfile: `libphonenumber-js`.
 - `backend-infra/src/subdomains/users/domain/value-objects/phone.vo.ts`.
-- Pruebas: `backend-infra/test/subdomains/users/phone.vo.test.ts`.
+- Pruebas: `backend-infra/test/subdomains/users/phone.vo.test.ts` y
+  `update-profile.test.ts`.
 
-### Archivos de la parte 3
+### Archivos de la parte 2
 
 - `platform/package.json` y su lockfile: `libphonenumber-js`.
 - `platform/src/components/ui/phone-input.tsx`: la prop `countries`.
