@@ -337,12 +337,112 @@ Con `BACKEND=serverless`:
   sugerencia, la sugerencia usa el nombre nuevo.
 - Un doble clic en «Crear mi consultorio» crea una sola organización.
 
+## Paso 4: «Tu horario de atención» y el final del onboarding
+
+### Contrato
+
+Todas con la sesión.
+
+| Ruta | Para qué | Respuestas que importan |
+| --- | --- | --- |
+| `GET /api/organizations` | Saber la sede donde guardar el horario. El onboarding crea una sola organización con una sola sede. | 200 `{ organizations: [{ id, name, clinics: [{ id, name, address }] }] }` |
+| `GET /api/clinics/{clinicId}/doctors/me/schedule` | Mostrar el horario si ya lo guardó (por ejemplo, si terminar falló y volvió). | 200 `{ weeklySchedule }`, o `{ weeklySchedule: null }` |
+| `PUT /api/clinics/{clinicId}/doctors/me/schedule` | Guardar el horario; reemplaza el anterior. | 200; 400 con el mensaje; 403 y 404 con el mensaje; 500 «No pudimos guardar tu horario. Intenta de nuevo.» |
+| `POST /api/users/me/onboarding/complete` | Terminar. Repetirlo no cambia nada. | 200 `{ onboardingStep: "COMPLETED" }`; 409 `{ message, onboardingStep }` si falta un paso obligatorio; 500 «No pudimos terminar la configuración. Intenta de nuevo.» |
+
+`weeklySchedule`: de 1 a 70 bloques `{ dayOfWeek, startTime, endTime }`, con
+`dayOfWeek` de 0 (domingo) a 6 y horas `HH:mm` en hora de pared de la sede; el
+inicio antes del fin y sin solapes en un mismo día. Son las reglas de «Mi
+disponibilidad» (`validate-schedule.ts`), más una: el backend nuevo no acepta
+un horario vacío.
+
+### Decisiones
+
+**D-17. La pantalla es la del PRD (4.5).**
+- Título «Tu horario de atención»; descripción «Tus pacientes solo podrán
+  reservar en estos horarios.»; «Paso 4 de 4 · Opcional».
+- El editor de «Mi disponibilidad»: los siete días, de lunes a domingo, con
+  «Agregar rango», las dos horas y el botón de borrar de cada rango. **Empieza
+  vacío, sin horario sugerido** (PRD 4.5), salvo que ya haya uno guardado.
+- Botones: «Guardar horario» a lo ancho y, debajo, «Lo hago después» como
+  secundario. Sin «Atrás»: con el consultorio creado no se vuelve a los pasos
+  obligatorios (PRD 4.1).
+- «Guardar horario» sin ningún rango muestra, sobre los botones: «Agrega al
+  menos un horario, o elige «Lo hago después».»
+
+**D-18. El editor de días y rangos se separa de «Mi disponibilidad».**
+- `WeeklyScheduleEditor` (nuevo, en `components/clinic/availability/`) tiene
+  sólo los días y los rangos, controlado por props (`schedule`, `onChange`,
+  `errors`). `AvailabilityEditor` lo usa y conserva su título, su tarjeta y su
+  guardado contra el api viejo, sin cambios visibles.
+- El paso 4 lo usa dentro de la tarjeta del onboarding, con las mismas reglas
+  (`validateSchedule`).
+- A 375 px, cada rango (dos horas y borrar) cabe en una línea.
+
+**D-19. La sede sale de `GET /api/organizations`.**
+- La página toma la primera sede de la primera organización: el onboarding crea
+  una sola. Si no hay ninguna (no debería pasar en `SCHEDULE`), vuelve a
+  `/onboarding`, que muestra el paso que corresponde.
+- Con la sede, pide su horario guardado; si hay uno, el editor lo muestra.
+
+**D-20. Guardar y omitir son dos server actions que terminan el onboarding.**
+- `save-schedule.action.ts`: valida, guarda con `PUT …/schedule` y termina con
+  `POST /api/users/me/onboarding/complete`. Si guardar sale bien pero terminar
+  falla, muestra el error; reintentar vuelve a guardar el mismo horario (el
+  `PUT` reemplaza) y a terminar.
+- `skip-schedule.action.ts` («Lo hago después»): sólo termina.
+- Si terminar responde 409 (falta un paso), vuelve a `/onboarding`, que lo
+  muestra. 401 lleva a `/login`.
+- Al terminar, las dos guardan las cookies de recurso de la sede
+  (`resource_id` y `resource_type = CLINIC`), como «Entrar» en `/select`, y
+  llevan al panel (D-21).
+
+**D-21. Al terminar, el médico entra a Inicio de su sede.**
+- `/account/{accountId}/clinic/{clinicId}/dashboard`, sin pasar por «Elige
+  dónde entrar» (PRD 4.6). Lo que ve en Inicio (la guía o «Copiar link de
+  reservas») es del panel y no cambia aquí.
+- **A aprobar:** el panel todavía no funciona con `serverless`; migrarlo es el
+  prerrequisito 8 del PRD, aparte de esta feature. Hasta entonces, con
+  `serverless`, la llegada al panel falla. Como producción sale con todo junto,
+  el panel tiene que migrarse antes de publicar.
+
+### Archivos de la parte 5
+
+- `platform/src/components/clinic/availability/weekly-schedule-editor.tsx`
+  (nuevo) y `availability-editor.tsx`: D-18.
+- `platform/src/app/(auth)/onboarding/page.tsx`: el paso `SCHEDULE` y D-19.
+- `platform/src/app/(auth)/onboarding/steps/schedule-step.tsx` (nuevo).
+- `platform/src/lib/actions/onboarding/save-schedule.action.ts` y
+  `skip-schedule.action.ts` (nuevos), con lo común en
+  `platform/src/lib/onboarding/finish.ts` (terminar, cookies y destino).
+- `platform/src/lib/api/organizations/serverless.ts` (`list`),
+  `platform/src/lib/api/schedule/index.ts` y `platform/src/lib/api/users/index.ts`
+  (`completeOnboarding`).
+- Pruebas: `e2e/support/fake-backend.mjs` y
+  `e2e/serverless/onboarding-schedule.spec.ts` (nuevo).
+
+### Criterios de aceptación del paso 4 (propuesta, los confirma el product-manager)
+
+Con `BACKEND=serverless`:
+
+- [e2e] Después de «Tu consultorio» se ve «Tu horario de atención» con «Paso 4
+  de 4 · Opcional» y el editor vacío.
+- [e2e] Con un rango, «Guardar horario» guarda el horario en la sede creada,
+  termina el onboarding y lleva a Inicio de esa sede.
+- [e2e] «Lo hago después» termina el onboarding sin guardar horario y lleva a
+  Inicio de la sede.
+- [e2e] «Guardar horario» sin rangos, o con un rango que termina antes de
+  empezar, muestra el mensaje y no llama al backend.
+- [e2e] Si guardar el horario falla, muestra «No pudimos guardar tu horario.
+  Intenta de nuevo.» y conserva lo elegido.
+- [e2e] Quien cerró la app en este paso vuelve a él, con el horario que ya
+  hubiera guardado.
+- «Mi disponibilidad» funciona y se ve como antes.
+
 ## Fuera de alcance
 
-- El paso 4 y terminar el onboarding: en su parte.
 - Invitar: no hay invitaciones en `backend-infra` (sección 5 del PRD).
-- Lo que ve la persona al terminar: el panel todavía no funciona con
-  `serverless`. Se decide antes de la parte del paso 4.
+- Migrar el panel a `serverless` (D-21).
 - «Mi perfil» contra el backend nuevo.
 
 ## Partes
@@ -353,7 +453,7 @@ Con `BACKEND=serverless`:
 | 2 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
 | 3 | **Paso 2, «Tu plan»:** D-8 a D-11 (ver «Paso 2: «Tu plan»» más arriba). | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~220 líneas |
 | 4 | **Paso 3, «Tu consultorio»:** D-12 a D-16 (ver «Paso 3: «Tu consultorio»» más arriba). | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~260 líneas |
-| 5 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
+| 5 | **Paso 4, «Tu horario», y terminar el onboarding:** D-17 a D-21 (ver «Paso 4» más arriba). | e2e de `serverless` contra el falso backend; «Mi disponibilidad» a mano. `typecheck` y `check`. | ~330 líneas |
 
 ### Archivos de la parte 1 en `backend-infra`
 
