@@ -3,7 +3,8 @@
 - **PRD:** [prd.md](./prd.md) (qué y por qué). Este plan dice cómo se hace en
   `platform`.
 - **Contrato:** `backend-infra/docs/spec/onboarding-by-subdomain/spec.md`, ya
-  desplegado en staging.
+  desplegado en staging, y `backend-infra/docs/spec/phone-south-america/spec.md`
+  (nueva, en este PR): el celular acepta números de Sudamérica.
 - **Sigue a** `docs/features/sesion-cognito/plan.md`: la sesión de Cognito, el
   login y `getMe()` con `onboardingStep` ya están en `main`.
 - **Se hace paso por paso.** Este plan detalla el paso 1 («Tus datos») y lo
@@ -39,10 +40,13 @@ Reglas del backend (`backend-infra/src/subdomains/users/domain/value-objects/`):
 - `givenName` y `familyName`: se recortan, obligatorios, hasta 100 caracteres.
   «Escribe tu nombre.», «Escribe tu apellido.», «El nombre no puede tener más
   de 100 caracteres.» y «El apellido no puede tener más de 100 caracteres.».
-- `phone`: sólo Perú. Acepta un celular de 9 dígitos que empieza con 9, o un
-  fijo con su código de ciudad, con o sin `+51`, y lo guarda con `+51`.
-  «Escribe tu celular.» o «Escribe un celular de 9 dígitos que empiece con 9, o
-  un fijo con su código de ciudad.».
+- `phone`: con la spec `phone-south-america`, un número válido de Perú,
+  Colombia, Chile, Argentina, Ecuador, Bolivia, Paraguay, Uruguay, Venezuela o
+  Brasil, validado con `libphonenumber-js`; sin `+` es de Perú. Se guarda en
+  formato internacional. «Escribe tu celular.», «Por ahora sólo aceptamos
+  números de Sudamérica.» o «Revisa el número: no es válido para ese país.».
+  Hoy, en `main`, todavía acepta sólo Perú: por eso la parte 2 va antes que el
+  paso 1.
 - `treatment`: `DR`, `DRA` o `null`.
 
 ## Decisiones
@@ -72,10 +76,15 @@ Reglas del backend (`backend-infra/src/subdomains/users/domain/value-objects/`):
 | Tratamiento | `Select`: «Sin tratamiento», «Dr.», «Dra.» | — | Opcional. Ayuda: «Opcional. Sin tratamiento, tus pacientes ven solo tu nombre.», la de «Mi perfil». |
 | Nombre | `Input` | `given-name` | |
 | Apellido | `Input` | `family-name` | |
-| Celular | `Input` con el prefijo fijo «+51» a la izquierda | `tel-national`, `inputMode="tel"` | Ayuda: «Para ayudarte con tu cuenta. Tus pacientes no lo ven.» |
+| Celular | `PhoneInput`, con selector de país y Perú elegido | `tel-national`, `inputMode="tel"` | Ayuda: «Para ayudarte con tu cuenta. Tus pacientes no lo ven.» |
 
-- **El celular no usa `PhoneInput`**, que tiene selector de país: el backend
-  sólo acepta números de Perú, y elegir otro país llevaría siempre a un error.
+- **El selector muestra sólo los diez países de Sudamérica** que acepta el
+  backend, en este orden: Perú primero y después los demás por nombre
+  (Argentina, Bolivia, Brasil, Chile, Colombia, Ecuador, Paraguay, Uruguay y
+  Venezuela). `PhoneInput` gana una prop `countries` para eso; «Mi perfil»
+  sigue con su lista de hoy.
+- Platform manda el número con el código del país elegido (`+57…`), como ya
+  hace `PhoneInput`.
 - Debajo de los campos, la vista previa en vivo: «Así te verán tus pacientes:
   **Dra. Ana Pérez**». Aparece cuando hay nombre; sin tratamiento muestra sólo
   el nombre completo.
@@ -86,10 +95,13 @@ Reglas del backend (`backend-infra/src/subdomains/users/domain/value-objects/`):
 **D-4. Platform valida antes de llamar, con las reglas y los mensajes del
 backend.**
 - Como en el registro (D-7 de registro-con-codigo): un esquema de Zod en
-  `lib/onboarding/personal-data.ts` copia las reglas de arriba, incluida la del
-  celular. Los errores van bajo cada campo y el foco al primero con error.
-- La copia lleva el comentario de dónde sale, como `cognito-session.ts`. Si
-  cambian, se cambian juntas.
+  `lib/onboarding/personal-data.ts` con las reglas de arriba. El celular se
+  valida con `libphonenumber-js` (`min`) y la misma lista de países que el
+  backend. Los errores van bajo cada campo y el foco al primero con error.
+- La validación corre en la server action, así que la librería no llega al
+  navegador.
+- Las reglas llevan el comentario de dónde salen, como `cognito-session.ts`.
+  Si cambian, se cambian juntas.
 - El navegador no valida (`noValidate`): los mensajes son los nuestros.
 
 **D-5. Guardar es una server action.**
@@ -132,14 +144,23 @@ backend.**
 
 | Parte | Qué entrega | Se verifica con | Tamaño |
 | --- | --- | --- | --- |
-| 1 | Este plan y el mockup del paso 1. | Lectura y Lavish. | — |
-| 2 | **Paso 1:** D-1 a D-7. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~280 líneas |
-| 3 | Paso 2, «Tu plan»: su sección del plan y del mockup, y el código. | — | — |
-| 4 | Paso 3, «Tu consultorio». | — | — |
-| 5 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
+| 1 | Este plan, el mockup del paso 1 y la spec `phone-south-america`. | Lectura y Lavish. | — |
+| 2 | **`backend-infra`: el celular de Sudamérica.** `phone.vo.ts` con `libphonenumber-js` (dependencia nueva, aprobada el 2 de diciembre) y sus pruebas, una por criterio de la spec. | `typecheck`, `check` y `test` de `backend-infra`. | ~60 líneas |
+| 3 | **Paso 1:** D-1 a D-7, con `libphonenumber-js` en platform. | e2e de `serverless` contra el falso backend, que suma `PUT /api/users/me`. `typecheck` y `check`. | ~300 líneas |
+| 4 | Paso 2, «Tu plan»: su sección del plan y del mockup, y el código. | — | — |
+| 5 | Paso 3, «Tu consultorio». | — | — |
+| 6 | Paso 4, «Tu horario», y terminar el onboarding. | — | — |
 
 ### Archivos de la parte 2
 
+- `backend-infra/package.json` y su lockfile: `libphonenumber-js`.
+- `backend-infra/src/subdomains/users/domain/value-objects/phone.vo.ts`.
+- Pruebas: `backend-infra/test/subdomains/users/phone.vo.test.ts`.
+
+### Archivos de la parte 3
+
+- `platform/package.json` y su lockfile: `libphonenumber-js`.
+- `platform/src/components/ui/phone-input.tsx`: la prop `countries`.
 - `platform/src/app/(auth)/onboarding/page.tsx`: D-1.
 - `platform/src/app/(auth)/onboarding/steps/onboarding-step-card.tsx`
   (nuevo): la tarjeta común, con el avance y el pie.
@@ -163,8 +184,11 @@ Con `BACKEND=serverless`:
 - [e2e] Con nombre, apellido y un celular válido, «Continuar» guarda y lleva al
   paso siguiente; el backend recibe el celular y, sin tratamiento elegido,
   `treatment: null`.
-- [e2e] Sin nombre, sin apellido o con un celular inválido, muestra el mensaje
-  bajo el campo, no llama al backend y conserva lo escrito.
+- [e2e] Sin nombre, sin apellido o con un celular inválido para su país,
+  muestra el mensaje bajo el campo, no llama al backend y conserva lo escrito.
+- [e2e] Con otro país de Sudamérica elegido (Colombia), el backend recibe el
+  número con su código (`+57…`).
+- El selector de país muestra sólo los diez países, con Perú elegido.
 - [e2e] La vista previa muestra «Dra. Ana Pérez» con «Dra.», y «Ana Pérez» sin
   tratamiento.
 - [e2e] Si el backend falla, muestra «No pudimos guardar tus datos. Intenta de

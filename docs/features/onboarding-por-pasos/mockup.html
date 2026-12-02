@@ -53,7 +53,7 @@
   .control { border: 1px solid #d1d5db; border-radius: 8px; padding: 9px 12px; font-size: 14px; background: #fff; width: 100%; }
   .control[aria-invalid="true"], .tel[aria-invalid="true"] { border-color: var(--red); }
   .tel { display: flex; border: 1px solid #d1d5db; border-radius: 8px; overflow: hidden; }
-  .tel span { padding: 9px 10px; background: #f9fafb; border-right: 1px solid #d1d5db; font-size: 14px; color: var(--gray); }
+  .tel select { padding: 9px 6px; background: #f9fafb; border: 0; border-right: 1px solid #d1d5db; font-size: 14px; color: var(--ink); }
   .tel input { border: 0; padding: 9px 12px; flex: 1; min-width: 0; font-size: 14px; }
   .tel input:focus { outline: none; }
   .tel:focus-within { outline: 2px solid var(--teal); outline-offset: 2px; }
@@ -89,7 +89,7 @@
       <strong>Lo que fija este mockup</strong>
       <ul>
         <li>«Paso 1 de 4» con el número fijo de cada paso (D-2, a aprobar).</li>
-        <li>Celular con «+51» fijo, sin selector de país (D-3).</li>
+        <li>Celular con selector de los diez países de Sudamérica, con Perú elegido (D-3). El prototipo sólo revisa el largo; la app valida con <code>libphonenumber-js</code>.</li>
         <li>Errores bajo cada campo, con los textos del backend (D-4).</li>
         <li>El correo va en el pie, con «Cerrar sesión» (D-6).</li>
         <li>Nada coral en el onboarding (decisión de primer-uso).</li>
@@ -133,7 +133,18 @@
             </div>
             <div class="field">
               <label for="phone">Celular</label>
-              <div class="tel" id="phone-box"><span>+51</span><input id="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="987 654 321" aria-describedby="phone-help"></div>
+              <div class="tel" id="phone-box"><select id="country" aria-label="Código de país">
+                <option value="+51">🇵🇪 +51</option>
+                <option value="+54">🇦🇷 +54</option>
+                <option value="+591">🇧🇴 +591</option>
+                <option value="+55">🇧🇷 +55</option>
+                <option value="+56">🇨🇱 +56</option>
+                <option value="+57">🇨🇴 +57</option>
+                <option value="+593">🇪🇨 +593</option>
+                <option value="+595">🇵🇾 +595</option>
+                <option value="+598">🇺🇾 +598</option>
+                <option value="+58">🇻🇪 +58</option>
+              </select><input id="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="987 654 321" aria-describedby="phone-help"></div>
               <span class="error" id="phone-error" hidden></span>
               <span id="phone-help" class="help">Para ayudarte con tu cuenta. Tus pacientes no lo ven.</span>
             </div>
@@ -169,19 +180,16 @@
 <script>
   const $ = (id) => document.getElementById(id);
   const TREATMENT_LABEL = { DR: "Dr.", DRA: "Dra." };
-  const MOBILE = /^9\d{8}$/, LIMA = /^1\d{7}$/, PROVINCE = /^[4-8]\d{7}$/;
-  const INVALID_PHONE = "Escribe un celular de 9 dígitos que empiece con 9, o un fijo con su código de ciudad.";
+  // Sólo para el prototipo: largos aproximados por país. La app valida con libphonenumber-js.
+  const LENGTHS = { "+51": [8, 9], "+54": [10, 11], "+591": [8], "+55": [10, 11], "+56": [9], "+57": [10], "+593": [8, 9], "+595": [9], "+598": [8], "+58": [10] };
+  const INVALID_PHONE = "Revisa el número: no es válido para ese país.";
 
   function phoneError(raw) {
     const value = raw.trim();
     if (!value) return "Escribe tu celular.";
-    if (!/^\+?[\d\s\-()]+$/.test(value)) return INVALID_PHONE;
-    let digits = value.replace(/\D/g, "");
-    if (value.startsWith("+") && !digits.startsWith("51")) return INVALID_PHONE;
-    if (digits.startsWith("51") && (value.startsWith("+") || digits.length > 9)) digits = digits.slice(2);
-    if (MOBILE.test(digits)) return null;
-    const landline = digits.replace(/^0/, "");
-    return LIMA.test(landline) || PROVINCE.test(landline) ? null : INVALID_PHONE;
+    if (!/^[\d\s\-()]+$/.test(value)) return INVALID_PHONE;
+    const digits = value.replace(/\D/g, "").replace(/^0/, "");
+    return LENGTHS[$("country").value].includes(digits.length) ? null : INVALID_PHONE;
   }
 
   function nameError(value, missing, tooLong) {
@@ -212,6 +220,7 @@
     $("name").value = on ? "Ana" : "";
     $("lastName").value = on ? "Pérez" : "";
     $("phone").value = on ? "987 654 321" : "";
+    $("country").value = "+51";
     updatePreview();
   });
 
