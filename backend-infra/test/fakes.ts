@@ -19,6 +19,9 @@ import type {
   OrganizationWithClinics,
 } from "../src/subdomains/organizations/domain/repository/organization-directory.repository";
 import type { OwnerOrganization } from "../src/subdomains/organizations/domain/organization.entity";
+import type { ISchedules } from "../src/subdomains/doctors/domain/repository/schedule.repository";
+import type { Schedule } from "../src/subdomains/doctors/domain/schedule.entity";
+import type { WeeklyScheduleVO } from "../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
 import type { IUserProfiles } from "../src/subdomains/users/domain/repository/user-profile.repository";
 import type { PersonalData } from "../src/subdomains/users/domain/user.entity";
 import type {
@@ -670,5 +673,22 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
       const organization = this.organizations.get(id);
       return organization ? [organization] : [];
     });
+  }
+}
+
+export class InMemorySchedules implements ISchedules {
+  readonly schedules = new Map<string, Schedule>();
+  failOnWrite = false;
+
+  async save(schedule: Schedule): Promise<void> {
+    if (this.failOnWrite) throw new Error("DynamoDB no disponible");
+    this.schedules.set(`${schedule.userId}#${schedule.clinicId}`, schedule);
+  }
+
+  async findWeeklySchedule(
+    userId: string,
+    clinicId: string,
+  ): Promise<WeeklyScheduleVO | undefined> {
+    return this.schedules.get(`${userId}#${clinicId}`)?.weeklySchedule;
   }
 }
