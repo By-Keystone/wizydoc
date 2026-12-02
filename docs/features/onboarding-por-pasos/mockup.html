@@ -77,6 +77,18 @@
   .plan-limits { font-size: 13px; color: var(--gray); }
   .beta { font-size: 13px; color: var(--gray); background: var(--surface); border-radius: 8px; padding: 8px 12px; margin: 0 0 14px; }
   .btn-secondary { width: 100%; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; color: var(--ink); font-weight: 600; padding: 10px; cursor: pointer; margin-top: 8px; }
+  .day { border-bottom: 1px solid #f3f4f6; padding: 10px 0; }
+  .day:last-child { border-bottom: 0; }
+  .day-head { display: flex; justify-content: space-between; align-items: center; }
+  .day-name { font-size: 14px; font-weight: 500; color: var(--gray); }
+  .add { border: 0; background: none; color: var(--teal); font-size: 12.5px; font-weight: 500; cursor: pointer; padding: 6px 0; }
+  .empty { font-size: 12.5px; color: var(--gray); margin: 2px 0 0; }
+  .slot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+  .slot input { border: 1px solid #d1d5db; border-radius: 8px; padding: 6px 8px; font-size: 14px; min-width: 0; flex: 1; }
+  .slot input[aria-invalid="true"] { border-color: var(--red); }
+  .slot .dash { color: var(--gray); }
+  .slot .trash { border: 0; background: none; color: var(--gray); cursor: pointer; font-size: 16px; padding: 6px; }
+  .schedule { margin-bottom: 14px; }
   .next { text-align: center; padding: 30px 6px; }
   .next p { color: var(--gray); font-size: 14px; }
 
@@ -86,8 +98,8 @@
 <body>
 <div class="proto">
   <aside class="panel" aria-label="Controles del prototipo">
-    <h1>Onboarding · Pasos 1 a 3</h1>
-    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, partes 2 a 4 (pasos 1 a 3). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
+    <h1>Onboarding · Pasos 1 a 4</h1>
+    <p>Prototipo de <code>docs/features/onboarding-por-pasos/plan.md</code>, partes 2 a 5 (pasos 1 a 4). Escribe en los campos: la vista previa y la validación funcionan como en la app.</p>
 
     <h2>Respuesta del backend al pulsar «Continuar»</h2>
     <label><input type="radio" name="backend" value="ok" checked> 200: guarda y pasa al paso siguiente</label>
@@ -107,6 +119,7 @@
         <li>«Tu plan»: los cuatro planes uno debajo del otro, Gratis elegido y los de pago deshabilitados, con el aviso de la beta (D-8).</li>
         <li>«Atrás» vuelve a «Tus datos» con lo guardado (D-10).</li>
         <li>«Tu consultorio»: el nombre sugerido con el nombre guardado (D-13); lo escrito no se pierde al ir y volver con «Atrás» (D-14).</li>
+        <li>«Tu horario de atención»: el editor de «Mi disponibilidad», vacío, sin «Atrás»; los dos botones terminan y llevan a Inicio de la sede (D-17 a D-21).</li>
       </ul>
     </div>
   </aside>
@@ -224,13 +237,23 @@
           <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
         </div>
 
-        <div class="card next" id="step4" hidden>
-          <div class="progress" style="text-align:left">
+        <div class="card" id="step4" hidden>
+          <div class="progress">
             <div class="progress-label">Paso 4 de 4 · Opcional</div>
             <div class="bars" aria-hidden="true"><span class="done"></span><span class="done"></span><span class="done"></span><span class="done"></span></div>
           </div>
-          <h1 style="text-align:left">Tu horario de atención</h1>
-          <p>(Se diseña en la parte 5.)</p>
+          <h1>Tu horario de atención</h1>
+          <p class="desc">Tus pacientes solo podrán reservar en estos horarios.</p>
+          <div class="schedule" id="schedule"></div>
+          <div class="alert" role="alert" id="schedule-error" hidden></div>
+          <button class="btn" id="schedule-save" type="button">Guardar horario</button>
+          <button class="btn-secondary" id="schedule-skip" type="button">Lo hago después</button>
+          <div class="foot">Entraste como ana@consultorio.pe<br><button type="button" class="signout">Cerrar sesión</button></div>
+        </div>
+
+        <div class="card next" id="panel" hidden>
+          <h1>Inicio</h1>
+          <p id="panel-text">/account/…/clinic/…/dashboard</p>
           <button class="btn" type="button" id="back">Volver al paso 1 del prototipo</button>
         </div>
 
@@ -320,7 +343,7 @@
   });
 
   const show = (id) => {
-    ["step1", "step2", "step3", "step4", "login"].forEach((card) => { $(card).hidden = card !== id; });
+    ["step1", "step2", "step3", "step4", "panel", "login"].forEach((card) => { $(card).hidden = card !== id; });
     if (id === "step3") suggestClinicName();
   };
   // D-13: la sugerencia sale del nombre guardado; si el médico la editó, se respeta (D-14).
@@ -375,8 +398,79 @@
       button.textContent = "Crear mi consultorio";
       if (backendFails()) { $("clinic-error").hidden = false; return; }
       show("step4");
+      renderSchedule();
     }, 900);
   });
+
+  // D-17 y D-18: el editor de «Mi disponibilidad», vacío, de lunes a domingo.
+  const DAYS = [["Lunes", 1], ["Martes", 2], ["Miércoles", 3], ["Jueves", 4], ["Viernes", 5], ["Sábado", 6], ["Domingo", 0]];
+  const schedule = {};
+  let attempted = false;
+  const minutes = (time) => { const [h, m] = time.split(":").map(Number); return h * 60 + m; };
+  function slotError(slots, index) {
+    const slot = slots[index];
+    if (!slot.start || !slot.end) return "Ingresa la hora de inicio y de fin";
+    if (minutes(slot.start) >= minutes(slot.end)) return "La hora de inicio debe ser anterior a la hora de fin";
+    const overlap = slots.find((other, i) => i !== index && other.start && other.end && minutes(slot.start) < minutes(other.end) && minutes(other.start) < minutes(slot.end) && minutes(other.start) <= minutes(slot.start) && i < index);
+    return overlap ? `Se solapa con el rango ${overlap.start} - ${overlap.end}` : null;
+  }
+  function renderSchedule() {
+    const box = $("schedule");
+    box.innerHTML = "";
+    for (const [label, day] of DAYS) {
+      const slots = schedule[day] ?? [];
+      const row = document.createElement("div");
+      row.className = "day";
+      row.innerHTML = `<div class="day-head"><span class="day-name">${label}</span><button type="button" class="add">+ Agregar rango</button></div>`;
+      row.querySelector(".add").addEventListener("click", () => { (schedule[day] ??= []).push({ start: "09:00", end: "17:00" }); renderSchedule(); });
+      if (!slots.length) row.insertAdjacentHTML("beforeend", '<p class="empty">Sin disponibilidad</p>');
+      slots.forEach((slot, index) => {
+        const error = attempted ? slotError(slots, index) : null;
+        const line = document.createElement("div");
+        line.innerHTML = `<div class="slot"><input type="time" aria-label="Hora de inicio del ${label.toLowerCase()}" value="${slot.start}" ${error ? 'aria-invalid="true"' : ""}><span class="dash">—</span><input type="time" aria-label="Hora de fin del ${label.toLowerCase()}" value="${slot.end}" ${error ? 'aria-invalid="true"' : ""}><button type="button" class="trash" aria-label="Eliminar rango del ${label.toLowerCase()}">🗑</button></div>${error ? `<p class="error">${error}</p>` : ""}`;
+        const [start, end] = line.querySelectorAll("input");
+        start.addEventListener("change", () => { slot.start = start.value; renderSchedule(); });
+        end.addEventListener("change", () => { slot.end = end.value; renderSchedule(); });
+        line.querySelector(".trash").addEventListener("click", () => { slots.splice(index, 1); renderSchedule(); });
+        row.appendChild(line);
+      });
+      box.appendChild(row);
+    }
+  }
+  function finish(withSchedule) {
+    const button = withSchedule ? $("schedule-save") : $("schedule-skip");
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = withSchedule ? "Guardando…" : "Terminando…";
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = label;
+      if (backendFails()) {
+        $("schedule-error").textContent = withSchedule ? "No pudimos guardar tu horario. Intenta de nuevo." : "No pudimos terminar la configuración. Intenta de nuevo.";
+        $("schedule-error").hidden = false;
+        return;
+      }
+      $("panel-text").textContent = withSchedule
+        ? "Inicio de la sede: «Tus pacientes ya pueden reservar desde el link.» (lo muestra el panel)"
+        : "Inicio de la sede: la guía «Te falta 1 paso para recibir citas» (lo muestra el panel)";
+      show("panel");
+    }, 800);
+  }
+  $("schedule-save").addEventListener("click", () => {
+    attempted = true;
+    $("schedule-error").hidden = true;
+    renderSchedule();
+    const all = Object.values(schedule).flat();
+    if (!all.length) {
+      $("schedule-error").textContent = "Agrega al menos un horario, o elige «Lo hago después».";
+      $("schedule-error").hidden = false;
+      return;
+    }
+    const invalid = Object.values(schedule).some((slots) => slots.some((_, i) => slotError(slots, i)));
+    if (invalid) return;
+    finish(true);
+  });
+  $("schedule-skip").addEventListener("click", () => { $("schedule-error").hidden = true; finish(false); });
   const restart = () => show("step1");
   $("back").addEventListener("click", restart);
   $("back2").addEventListener("click", restart);
