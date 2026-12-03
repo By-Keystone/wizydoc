@@ -75,7 +75,7 @@ const ME_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["USER#*"],
 };
 // De quién es la cuenta; la organización, su sede, las memberships del dueño
-// (en su partición), su nombre (en la de la cuenta) y el registro del pedido,
+// (en su partición), su nombre (en su propia partición) y el registro del pedido,
 // en una transacción; y la respuesta guardada si el pedido se repite.
 const CREATE_ORGANIZATION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
@@ -83,7 +83,7 @@ const CREATE_ORGANIZATION_ACCESS: TableAccess = {
     "ORG#*",
     "CLINIC#*",
     "USER#*",
-    "ACCOUNT#*",
+    "ORG_NAME#*",
     "IDEMPOTENCY#*",
   ],
 };
@@ -91,7 +91,7 @@ const CREATE_ORGANIZATION_ACCESS: TableAccess = {
 // organización, la membership ADMIN y el nombre, en una transacción.
 const CREATE_ACCOUNT_ORGANIZATION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*"],
-  "dynamodb:PutItem": ["ORG#*", "USER#*", "ACCOUNT#*"],
+  "dynamodb:PutItem": ["ORG#*", "USER#*", "ORG_NAME#*"],
 };
 // Las organizaciones y las sedes sueltas por su id; las sedes de cada
 // organización salen del índice.

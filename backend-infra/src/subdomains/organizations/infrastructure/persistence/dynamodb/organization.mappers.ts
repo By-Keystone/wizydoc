@@ -4,7 +4,7 @@ import {
   memberGsi1Sk,
   membershipSk,
   NO_SORT_KEY,
-  organizationNameSk,
+  organizationNamePk,
   organizationPk,
   userPk,
 } from "../../../../../dynamodb/keys";
@@ -45,9 +45,10 @@ export const fromOrganizationNameToDynamo = ({
   accountId,
   name,
 }: Organization): OrganizationNameDynamoDBSchema => ({
-  PK: accountPk(accountId),
-  SK: organizationNameSk(normalizeOrganizationName(name)),
+  PK: organizationNamePk(accountId, normalizeOrganizationName(name)),
+  SK: NO_SORT_KEY,
   ItemType: ORGANIZATION_NAME_ITEM_TYPE,
+  AccountId: accountId,
   OrganizationId: id,
   Name: name,
 });

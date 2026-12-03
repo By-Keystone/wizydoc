@@ -222,7 +222,7 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
       "ORG#*",
       "CLINIC#*",
       "USER#*",
-      "ACCOUNT#*",
+      "ORG_NAME#*",
       "IDEMPOTENCY#*",
     ],
   });
@@ -231,7 +231,7 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
     {
       "dynamodb:Query": ["USER#*"],
       "dynamodb:GetItem": ["ACCOUNT#*"],
-      "dynamodb:PutItem": ["ORG#*", "USER#*", "ACCOUNT#*"],
+      "dynamodb:PutItem": ["ORG#*", "USER#*", "ORG_NAME#*"],
     },
   );
   assert.ok(

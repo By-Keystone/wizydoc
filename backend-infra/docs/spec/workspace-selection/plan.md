@@ -8,32 +8,30 @@ desde ahora, del nombre de cada organización.
 
 | Ítem | `PK` | `SK` | Atributos | Lo escribe |
 |---|---|---|---|---|
-| Nombre de una organización (nuevo) | `ACCOUNT#<accountId>` | `ORG_NAME#<nombre normalizado>` | `ItemType = ORGANIZATION_NAME`, `OrganizationId`, `Name` | `POST /api/organizations` y `POST /api/accounts/me/organizations`, en la misma transacción que la organización, con `attribute_not_exists(PK)` |
+| Nombre de una organización (nuevo) | `ORG_NAME#<accountId>#<nombre normalizado>` | `!` | `ItemType = ORGANIZATION_NAME`, `AccountId`, `OrganizationId`, `Name` | `POST /api/organizations` y `POST /api/accounts/me/organizations`, en la misma transacción que la organización, con `attribute_not_exists(PK)` |
 
-- La clave sale de `organizationNameSk` en `src/dynamodb/keys.ts`, y el nombre
+- La clave sale de `organizationNamePk` en `src/dynamodb/keys.ts`, y el nombre
   normalizado de `normalizeOrganizationName`
   (`domain/organization-name.ts`): sin las marcas que se combinan con una letra
   (tildes, diéresis), salvo la de la ñ («Peña» y «Pena» son distintos),
   minúsculas y un solo espacio entre palabras.
-- Va en la partición de la cuenta, junto a la cuenta y su plan: la condición
-  de la transacción es la regla del nombre único.
+- Tiene su propia partición, con la cuenta y el nombre normalizado en la
+  `PK`: la condición `attribute_not_exists(PK)` de la transacción es la regla
+  del nombre único. Decidido con el humano el 3 de diciembre de 2026, en vez de
+  la partición de la cuenta, para que IAM pueda limitar a `ORG_NAME#*` a
+  quien lo escribe: con `ACCOUNT#*` también podría escribir la cuenta y su
+  plan, porque IAM sólo acota por partición.
 - Sin índices nuevos. «¿La cuenta ya tiene organizaciones?» usa GSI1
   (`ACCOUNT#<id>` / `begins_with ORG#`, `Limit 1`), que ya indexa las
   organizaciones por cuenta.
-
-- **Riesgo aceptado:** IAM sólo acota por partición (`LeadingKeys`), así que
-  las dos Lambdas que escriben el nombre pueden escribir en toda la partición
-  `ACCOUNT#*`, donde también están la cuenta y su plan. Lo frena la condición
-  `attribute_not_exists(PK)` de cada `Put`, y `SetSubscriptionFunction` ya
-  tenía ese permiso. La clave en la partición de la cuenta la acordó el humano.
 
 ## Rutas
 
 | Ruta | Lambda | Policy | Lee | Escribe |
 |---|---|---|---|---|
 | `GET /api/users/me/memberships` | `ListMembershipsFunction` (`list-memberships`) | `{}` | La sesión y sus memberships (policy); `ORG#*` y sus sedes por GSI1; `CLINIC#*` de las sedes sueltas | — |
-| `POST /api/accounts/me/organizations` | `CreateAccountOrganizationFunction` (`create-account-organization`) | `{}` | La sesión (policy); `ACCOUNT#*` (dueño); GSI1 (si ya tiene organizaciones) | `ORG#*`, `USER#*` (membership `ADMIN`), `ACCOUNT#*` (nombre) |
-| `POST /api/organizations` (cambia) | `CreateOrganizationFunction` | sin cambios | sin cambios | suma `ACCOUNT#*` (nombre) |
+| `POST /api/accounts/me/organizations` | `CreateAccountOrganizationFunction` (`create-account-organization`) | `{}` | La sesión (policy); `ACCOUNT#*` (dueño); GSI1 (si ya tiene organizaciones) | `ORG#*`, `USER#*` (membership `ADMIN`), `ORG_NAME#*` (nombre) |
+| `POST /api/organizations` (cambia) | `CreateOrganizationFunction` | sin cambios | sin cambios | suma `ORG_NAME#*` (nombre) |
 
 - `ListMembershipsFunction` lee `CLINIC#*` aunque su ruta no es de una sede: la
   prueba de síntesis que exige `CLINIC#*` sólo en rutas de sede la lista como

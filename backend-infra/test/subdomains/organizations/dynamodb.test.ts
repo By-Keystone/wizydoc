@@ -61,11 +61,7 @@ test("la organización, la sede, las dos memberships del dueño, el nombre y el 
       [`CLINIC#${clinic.id}`, "!", "CLINIC"],
       [`USER#${OWNER_ID}`, `MEMBERSHIP#${organization.id}`, "MEMBERSHIP"],
       [`USER#${OWNER_ID}`, `MEMBERSHIP#${clinic.id}`, "MEMBERSHIP"],
-      [
-        `ACCOUNT#${ACCOUNT_ID}`,
-        "ORG_NAME#consultorio ana",
-        "ORGANIZATION_NAME",
-      ],
+      [`ORG_NAME#${ACCOUNT_ID}#consultorio ana`, "!", "ORGANIZATION_NAME"],
       ["IDEMPOTENCY#abc", "!", "IDEMPOTENCY"],
     ],
   );
@@ -187,7 +183,7 @@ test("la organización vacía, la membership ADMIN de quien la crea y su nombre 
     [
       [`ORG#${id}`, "!", "ORGANIZATION"],
       [`USER#${OWNER_ID}`, `MEMBERSHIP#${id}`, "MEMBERSHIP"],
-      [`ACCOUNT#${ACCOUNT_ID}`, "ORG_NAME#clinica larco", "ORGANIZATION_NAME"],
+      [`ORG_NAME#${ACCOUNT_ID}#clinica larco`, "!", "ORGANIZATION_NAME"],
     ],
   );
   assert.equal(items[1]?.Role, "ADMIN");
