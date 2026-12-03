@@ -1,5 +1,6 @@
 import { TopNav } from "@/components/common";
 import { getMe } from "@/lib/auth/me";
+import { isServerlessBackend } from "@/lib/backend";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -11,7 +12,7 @@ export default async ({ children }: { children: ReactNode }) => {
 
   return (
     <div className="h-svh">
-      <TopNav user={me} />
+      <TopNav user={me} serverless={isServerlessBackend()} />
       {children}
     </div>
   );

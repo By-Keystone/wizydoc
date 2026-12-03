@@ -1,6 +1,7 @@
 import { Sidebar } from "@/components/common/sidebar";
 import { AppProvider } from "@/context/app/app.context";
 import { loadWorkspace } from "@/lib/auth/load-workspace";
+import { isServerlessBackend } from "@/lib/backend";
 import type { ReactNode } from "react";
 
 export default async function OrganizationLayout({
@@ -25,7 +26,7 @@ export default async function OrganizationLayout({
           `min-h-screen` porque `100vh` incluye la franja que tapa la barra
           del navegador. */}
       <div className="flex min-h-dvh flex-col bg-gray-50 md:flex-row">
-        <Sidebar />
+        <Sidebar serverless={isServerlessBackend()} />
         <main className="relative flex-1 p-4 sm:p-6 md:p-8">{children}</main>
       </div>
     </AppProvider>

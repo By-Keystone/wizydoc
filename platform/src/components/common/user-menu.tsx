@@ -1,17 +1,24 @@
 "use client";
 
+import { signOutAction } from "@/lib/actions/session/sign-out.action";
 import { signOutAndClearResource } from "@/lib/auth/sign-out";
 import { cn } from "@/lib/utils";
 import { ArrowLeftRight, ChevronDown, LogOut, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { UserAvatar } from "./user-avatar";
 
 interface Props {
   user: { name: string; lastName: string; email: string };
   profileHref: string;
   placement: "top" | "sidebar";
+  /**
+   * `BACKEND=serverless`, leído por el layout de servidor: el navegador no
+   * puede leer `BACKEND` (D-4 de docs/features/seleccion-recursos/plan.md).
+   */
+  serverless: boolean;
   subtitle?: string;
   active?: boolean;
   onChangeResource?: () => void;
@@ -28,6 +35,7 @@ export function UserMenu({
   user,
   profileHref,
   placement,
+  serverless,
   subtitle,
   active,
   onChangeResource,
@@ -170,21 +178,47 @@ export function UserMenu({
                 Cambiar de sede
               </button>
             )}
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                handleSelect();
-                void signOutAndClearResource(router);
-              }}
-              className={cn(ITEM_CLASS, "text-red-700")}
-            >
-              <LogOut className="h-4 w-4 shrink-0" />
-              Cerrar sesión
-            </button>
+            {serverless ? (
+              // Cada backend cierra su propia sesión: decidirlo en el navegador
+              // rompía el cierre con el api viejo (D-6 de sesion-cognito).
+              // El menú queda abierto para que se vea «Cerrando sesión…»: al
+              // terminar, la action lleva a `/login`.
+              <form action={signOutAction}>
+                <SignOutButton />
+              </form>
+            ) : (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  handleSelect();
+                  void signOutAndClearResource(router);
+                }}
+                className={cn(ITEM_CLASS, "text-red-700")}
+              >
+                <LogOut className="h-4 w-4 shrink-0" />
+                Cerrar sesión
+              </button>
+            )}
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+// Mientras se revoca el token, un segundo envío no hace nada útil.
+function SignOutButton() {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      role="menuitem"
+      disabled={pending}
+      className={cn(ITEM_CLASS, "text-red-700 disabled:opacity-60")}
+    >
+      <LogOut className="h-4 w-4 shrink-0" />
+      {pending ? "Cerrando sesión…" : "Cerrar sesión"}
+    </button>
   );
 }

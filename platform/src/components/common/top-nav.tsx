@@ -6,7 +6,13 @@ import Image from "next/image";
 import { useParams } from "next/navigation";
 import { UserMenu } from "./user-menu";
 
-export const TopNav = ({ user }: { user: Me }) => {
+export const TopNav = ({
+  user,
+  serverless,
+}: {
+  user: Me;
+  serverless: boolean;
+}) => {
   const { accountId } = useParams<{ accountId: string }>();
 
   return (
@@ -17,6 +23,7 @@ export const TopNav = ({ user }: { user: Me }) => {
       <UserMenu
         user={user}
         placement="top"
+        serverless={serverless}
         profileHref={`/account/${accountId}/me`}
       />
     </div>
