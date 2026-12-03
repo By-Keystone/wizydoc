@@ -31,6 +31,8 @@ const FAILING_PLAN_GIVEN_NAME = "FallaPlan";
 // Las organizaciones vacías de «Crear organización», por correo.
 const extraOrganizationsByEmail = new Map();
 const ONBOARDING_ORGANIZATION_NAME = "Consultorio";
+// Otro nombre que el de la organización, para distinguirlos en el panel.
+const ONBOARDING_CLINIC_NAME = "Sede Miraflores";
 const DUPLICATED_NAME_MESSAGE = "Ya tienes una organización con ese nombre.";
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
 
@@ -368,6 +370,14 @@ const server = createServer(async (request, response) => {
     if (!sessionEmail) {
       return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
     }
+    // Como la policy de backend-infra: la ruta exige el onboarding terminado.
+    const step = onboardingStepOf(sessionEmail);
+    if (step !== "COMPLETED") {
+      return sendJson(response, 403, {
+        message: "Termina de crear tu cuenta para continuar.",
+        onboardingStep: step,
+      });
+    }
     // El dueño que hizo el onboarding: `ADMIN` de la organización y médico de
     // su sede, como en la spec.
     const onboarding = emailsWithClinic.has(sessionEmail)
@@ -379,7 +389,7 @@ const server = createServer(async (request, response) => {
             clinics: [
               {
                 id: `clinic-${sessionEmail}`,
-                name: ONBOARDING_ORGANIZATION_NAME,
+                name: ONBOARDING_CLINIC_NAME,
                 address: addressByEmail.get(sessionEmail) ?? "",
                 role: "ADMIN",
                 accessVia: "INHERITED_FROM_ORG",

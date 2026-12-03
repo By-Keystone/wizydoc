@@ -4,6 +4,7 @@ import { backendFetch } from "@/lib/api/backend/fetch";
 import { MembershipRole } from "@/lib/utils";
 import z from "zod";
 import type { Membership } from "./index";
+import type { UserMembership } from "./types";
 
 const roleSchema = z.enum(MembershipRole);
 
@@ -19,11 +20,19 @@ const membershipsSchema = z.object({
           name: z.string(),
           role: roleSchema,
           accessVia: z.enum(["INHERITED_FROM_ORG", "DIRECT"]),
+          attends: z.boolean(),
         }),
       ),
     }),
   ),
 });
+
+async function fetchOrganizations() {
+  const response = await backendFetch("/api/users/me/memberships", {
+    session: true,
+  });
+  return membershipsSchema.parse(await response.json()).organizations;
+}
 
 // Aparte de `index.ts`, que llama al api de Railway: éste es el de
 // backend-infra, con `BACKEND=serverless`.
@@ -35,10 +44,7 @@ export const serverlessMembershipsApi = {
    * es la de la sesión.
    */
   list: async (accountId: string | null): Promise<Membership[]> => {
-    const response = await backendFetch("/api/users/me/memberships", {
-      session: true,
-    });
-    const { organizations } = membershipsSchema.parse(await response.json());
+    const organizations = await fetchOrganizations();
 
     return organizations.map((organization) => ({
       organization: { resourceId: organization.id, name: organization.name },
@@ -51,5 +57,53 @@ export const serverlessMembershipsApi = {
         accessVia: clinic.accessVia,
       })),
     }));
+  },
+  /**
+   * La membership de un recurso, como el `UserMembership` que usa el panel, y
+   * si la persona atiende ahí; `null` si no es miembro (D-1 y D-2 de
+   * docs/features/panel-guard/plan.md). Una organización sin rol no cuenta:
+   * la persona sólo es miembro de alguna de sus sedes. `doctorProfileId` sale
+   * en `null`: lo completa quien tiene el usuario, para no esperar a `getMe()`.
+   */
+  forResource: async (
+    resourceId: string,
+  ): Promise<{ membership: UserMembership; attends: boolean } | null> => {
+    const organizations = await fetchOrganizations();
+
+    for (const organization of organizations) {
+      if (organization.id === resourceId) {
+        return organization.role
+          ? {
+              membership: {
+                resourceId: organization.id,
+                resourceName: organization.name,
+                resourceType: "ORGANIZATION",
+                role: organization.role,
+              },
+              attends: false,
+            }
+          : null;
+      }
+      const clinic = organization.clinics.find(({ id }) => id === resourceId);
+      if (clinic) {
+        return {
+          membership: {
+            membershipId: null,
+            resourceId: clinic.id,
+            resourceName: clinic.name,
+            resourceType: "CLINIC",
+            parentOrganization: {
+              resourceId: organization.id,
+              name: organization.name,
+            },
+            role: clinic.role,
+            accessVia: clinic.accessVia,
+            doctorProfileId: null,
+          },
+          attends: clinic.attends,
+        };
+      }
+    }
+    return null;
   },
 };
