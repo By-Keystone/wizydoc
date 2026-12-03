@@ -40,6 +40,10 @@ async function finishOnboarding(page: Page, email: string) {
     ),
     page.getByRole("button", { name: "Lo hago después" }).click(),
   ]);
+  // El guard de Inicio también lee la lista: se espera a que termine para
+  // que no se cuele en lo que cuentan las pruebas.
+  await page.waitForURL(/\/dashboard$/);
+  await page.getByRole("complementary").waitFor();
 }
 
 const selectPathOf = (email: string) => `/account/account-${email}/select`;
@@ -81,6 +85,7 @@ test("con ?switch se ve la organización con «Tu rol: Administrador» y su sede
   const email = uniqueEmail("cambiar");
   await finishOnboarding(page, email);
 
+  const before = await requestsFor(request, email, "/api/users/me/memberships");
   await page.goto(`${selectPathOf(email)}?switch`);
 
   const organization = page.locator("details").filter({
@@ -93,7 +98,7 @@ test("con ?switch se ve la organización con «Tu rol: Administrador» y su sede
   ).toBeVisible();
   expect(
     await requestsFor(request, email, "/api/users/me/memberships"),
-  ).toHaveLength(1);
+  ).toHaveLength(before.length + 1);
 });
 
 test("un administrador crea una organización: el modal se cierra y aparece en la lista", async ({

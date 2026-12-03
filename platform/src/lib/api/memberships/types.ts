@@ -1,7 +1,9 @@
 import type { MembershipRole } from "@/lib/utils";
 
 export interface OrganizationMembership {
-  membershipId: string;
+  // Opcional: `backend-infra` no lo devuelve y el panel no lo usa
+  // (D-2 de docs/features/panel-guard/plan.md).
+  membershipId?: string;
   resourceId: string;
   resourceName: string;
   resourceType: "ORGANIZATION";
