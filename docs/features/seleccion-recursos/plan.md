@@ -53,7 +53,7 @@
 - `attends` y `address` no se usan todavía: los usará el guard.
 
 **D-2. Lo demás de la página no cambia.**
-- La entrada directa con una sola sede, `?cambiar` y la condición de «Crear
+- La entrada directa con una sola sede, `?switch` y la condición de «Crear
   organización» siguen igual. `getOnboardingMode()` ya no consulta el api viejo
   con `serverless` (D-4 de sesion-cognito).
 - «Entrar» y «Administrar» siguen escribiendo las cookies y navegando. Las
@@ -121,7 +121,7 @@ Con `BACKEND=serverless`:
 
 - [e2e] Quien terminó el onboarding y tiene una sola sede entra directo a su
   Inicio al abrir «Elige dónde entrar».
-- [e2e] Con `?cambiar`, ve su organización con «Tu rol: Administrador» y su
+- [e2e] Con `?switch`, ve su organización con «Tu rol: Administrador» y su
   sede, con «Entrar».
 - [e2e] Un `ADMIN` crea una organización desde «Crear organización»: el modal
   se cierra y la organización aparece en la lista.
