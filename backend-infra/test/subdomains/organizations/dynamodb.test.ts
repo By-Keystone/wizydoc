@@ -9,7 +9,10 @@ import type {
   QueryCommandInput,
   TransactWriteCommandInput,
 } from "@aws-sdk/lib-dynamodb";
-import { createOwnerOrganization } from "../../../src/subdomains/organizations/domain/organization.entity";
+import {
+  createAccountOrganization,
+  createOwnerOrganization,
+} from "../../../src/subdomains/organizations/domain/organization.entity";
 import {
   fromClinicToDynamo,
   fromOrganizationToDynamo,
@@ -40,7 +43,7 @@ const canceled = (codes: string[]) =>
     CancellationReasons: codes.map((Code) => ({ Code })),
   });
 
-test("la organización, la sede, las dos memberships del dueño y el registro del pedido se escriben en una sola transacción, sin pisar nada", async () => {
+test("la organización, la sede, las dos memberships del dueño, el nombre y el registro del pedido se escriben en una sola transacción, sin pisar nada", async () => {
   const { client, inputs } = sequenceClient({});
 
   const outcome = await new OrganizationRepository(
@@ -58,13 +61,14 @@ test("la organización, la sede, las dos memberships del dueño y el registro de
       [`CLINIC#${clinic.id}`, "!", "CLINIC"],
       [`USER#${OWNER_ID}`, `MEMBERSHIP#${organization.id}`, "MEMBERSHIP"],
       [`USER#${OWNER_ID}`, `MEMBERSHIP#${clinic.id}`, "MEMBERSHIP"],
+      [`ORG_NAME#${ACCOUNT_ID}#consultorio ana`, "!", "ORGANIZATION_NAME"],
       ["IDEMPOTENCY#abc", "!", "IDEMPOTENCY"],
     ],
   );
-  for (const { Put } of TransactItems.slice(0, 4)) {
+  for (const { Put } of TransactItems.slice(0, 5)) {
     assert.equal(Put?.ConditionExpression, "attribute_not_exists(PK)");
   }
-  assert.deepEqual(items[4]?.Response, {
+  assert.deepEqual(items[5]?.Response, {
     organizationId: organization.id,
     clinicId: clinic.id,
   });
@@ -102,11 +106,14 @@ test("los ítems de la organización y la sede quedan indexados por cuenta y por
 
 test("si el registro del pedido ya existe, la transacción no escribe nada y el pedido es repetido", async () => {
   const { client } = capturingClient({
+    // Un pedido idéntico ya atendido choca también con su propio nombre: gana
+    // la idempotencia.
     failure: canceled([
       "None",
       "None",
       "None",
       "None",
+      "ConditionalCheckFailed",
       "ConditionalCheckFailed",
     ]),
   });
@@ -121,7 +128,7 @@ test("si el registro del pedido ya existe, la transacción no escribe nada y el 
 
 test("si choca con un pedido idéntico en curso, el pedido queda en curso", async () => {
   for (const failure of [
-    canceled(["None", "None", "None", "None", "TransactionConflict"]),
+    canceled(["None", "None", "None", "None", "None", "TransactionConflict"]),
     new TransactionConflictException({ message: "x", $metadata: {} }),
   ]) {
     const { client } = capturingClient({ failure });
@@ -133,6 +140,142 @@ test("si choca con un pedido idéntico en curso, el pedido queda en curso", asyn
 
     assert.equal(outcome, "in-flight");
   }
+});
+
+test("si la cuenta ya tiene una organización con ese nombre, la transacción no escribe nada y el nombre está tomado", async () => {
+  const { client } = capturingClient({
+    failure: canceled([
+      "None",
+      "None",
+      "None",
+      "None",
+      "ConditionalCheckFailed",
+      "None",
+    ]),
+  });
+
+  const outcome = await new OrganizationRepository(
+    client,
+    "MainTable",
+  ).createOwnerOrganization(ownerOrganization, { key: "abc", now: NOW });
+
+  assert.equal(outcome, "name-taken");
+});
+
+test("la organización vacía, la membership ADMIN de quien la crea y su nombre se escriben en una sola transacción, sin pisar nada", async () => {
+  const { client, inputs } = sequenceClient({});
+  const accountOrganization = createAccountOrganization(
+    { creatorUserId: OWNER_ID, accountId: ACCOUNT_ID, name: "Clínica  Larco" },
+    NOW,
+  );
+
+  const outcome = await new OrganizationRepository(
+    client,
+    "MainTable",
+  ).createAccountOrganization(accountOrganization);
+
+  const [{ TransactItems = [] }] = inputs as TransactWriteCommandInput[];
+  const items = TransactItems.map(({ Put }) => Put?.Item);
+  const id = accountOrganization.organization.id;
+  assert.equal(outcome, "created");
+  assert.deepEqual(
+    items.map((item) => [item?.PK, item?.SK, item?.ItemType]),
+    [
+      [`ORG#${id}`, "!", "ORGANIZATION"],
+      [`USER#${OWNER_ID}`, `MEMBERSHIP#${id}`, "MEMBERSHIP"],
+      [`ORG_NAME#${ACCOUNT_ID}#clinica larco`, "!", "ORGANIZATION_NAME"],
+    ],
+  );
+  assert.equal(items[1]?.Role, "ADMIN");
+  assert.equal(items[2]?.Name, "Clínica  Larco");
+  for (const { Put } of TransactItems) {
+    assert.equal(Put?.ConditionExpression, "attribute_not_exists(PK)");
+  }
+});
+
+test("crear una organización vacía con un nombre tomado, o que otro pedido está tomando, no escribe nada; otro error se propaga", async () => {
+  const accountOrganization = createAccountOrganization(
+    { creatorUserId: OWNER_ID, accountId: ACCOUNT_ID, name: "Clínica Larco" },
+    NOW,
+  );
+  const taken = capturingClient({
+    failure: canceled(["None", "None", "ConditionalCheckFailed"]),
+  });
+  // Un doble clic: el otro pedido está escribiendo el mismo nombre.
+  const racing = capturingClient({
+    failure: canceled(["None", "None", "TransactionConflict"]),
+  });
+  const failing = capturingClient({ failure: new Error("Throttling") });
+
+  assert.equal(
+    await new OrganizationRepository(
+      taken.client,
+      "MainTable",
+    ).createAccountOrganization(accountOrganization),
+    "name-taken",
+  );
+  assert.equal(
+    await new OrganizationRepository(
+      racing.client,
+      "MainTable",
+    ).createAccountOrganization(accountOrganization),
+    "name-taken",
+  );
+  await assert.rejects(
+    new OrganizationRepository(
+      failing.client,
+      "MainTable",
+    ).createAccountOrganization(accountOrganization),
+    /Throttling/,
+  );
+});
+
+test("si la cuenta tiene organizaciones se pregunta al índice GSI1 por cuenta, con una sola", async () => {
+  const { client, inputs } = sequenceClient({ Items: [{}] }, { Items: [] });
+  const directory = new OrganizationDirectory(client, "MainTable");
+
+  assert.equal(await directory.hasOrganizations(ACCOUNT_ID), true);
+  assert.equal(await directory.hasOrganizations(ACCOUNT_ID), false);
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(query.IndexName, "GSI1");
+  assert.equal(query.Limit, 1);
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":account": `ACCOUNT#${ACCOUNT_ID}`,
+    ":organization": "ORG#",
+  });
+});
+
+test("las sedes sueltas y los nombres de sus organizaciones se leen por su clave, y lo que no existe se omite", async () => {
+  const { client, inputs } = sequenceClient(
+    { Item: fromClinicToDynamo(clinic) },
+    { Item: undefined },
+    { Item: fromOrganizationToDynamo(organization) },
+  );
+  const directory = new OrganizationDirectory(client, "MainTable");
+
+  const clinics = await directory.findClinics([
+    clinic.id,
+    "01M6MSQWFCK15Q3X04AQEQ0SZZ",
+  ]);
+  const names = await directory.findOrganizationNames([organization.id]);
+
+  assert.deepEqual(clinics, [
+    {
+      id: clinic.id,
+      name: clinic.name,
+      address: clinic.address,
+      organizationId: organization.id,
+    },
+  ]);
+  assert.deepEqual(names, [{ id: organization.id, name: organization.name }]);
+  assert.deepEqual(
+    (inputs as GetCommandInput[]).map(({ Key }) => Key),
+    [
+      { PK: `CLINIC#${clinic.id}`, SK: "!" },
+      { PK: "CLINIC#01M6MSQWFCK15Q3X04AQEQ0SZZ", SK: "!" },
+      { PK: `ORG#${organization.id}`, SK: "!" },
+    ],
+  );
 });
 
 test("cualquier otro error de DynamoDB se propaga", async () => {

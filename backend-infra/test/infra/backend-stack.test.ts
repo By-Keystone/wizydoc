@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización y terminar el onboarding, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía) y terminar el onboarding, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -81,6 +81,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   );
 
   assert.deepEqual(routePaths(template), [
+    "/api/accounts/me/organizations",
     "/api/auth/sign-in",
     "/api/auth/sign-out",
     "/api/auth/sign-up/code",
@@ -97,6 +98,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/sign-up/code/verify": "VerifySignUpCodeFunction",
     "/api/auth/sign-up/confirm": "ConfirmSignUpFunction",
     "/api/auth/token/refresh": "RefreshSessionFunction",
+    "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
   };
@@ -115,7 +117,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, las memberships y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -140,6 +142,7 @@ test("las rutas GET son /health, /api/me, /api/organizations y el horario del m�
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/me",
       "/api/organizations",
+      "/api/users/me/memberships",
       "/health",
     ],
   );
@@ -215,8 +218,34 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
   assert.deepEqual(accessByAction(template, "CreateOrganizationFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
-    "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
+    "dynamodb:PutItem": [
+      "ORG#*",
+      "CLINIC#*",
+      "USER#*",
+      "ORG_NAME#*",
+      "IDEMPOTENCY#*",
+    ],
   });
+  assert.deepEqual(
+    accessByAction(template, "CreateAccountOrganizationFunction"),
+    {
+      "dynamodb:Query": ["USER#*"],
+      "dynamodb:GetItem": ["ACCOUNT#*"],
+      "dynamodb:PutItem": ["ORG#*", "USER#*", "ORG_NAME#*"],
+    },
+  );
+  assert.ok(
+    policyFor(template, "CreateAccountOrganizationFunction").includes(
+      "/index/GSI1",
+    ),
+  );
+  assert.deepEqual(accessByAction(template, "ListMembershipsFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["ORG#*", "CLINIC#*"],
+  });
+  assert.ok(
+    policyFor(template, "ListMembershipsFunction").includes("/index/GSI1"),
+  );
   assert.deepEqual(accessByAction(template, "SetSubscriptionFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ACCOUNT#*"],
@@ -621,6 +650,10 @@ test("toda ruta privada declara su policy y exige la clave de platform y el ID t
   }
 });
 
+// Las memberships leen las sedes sueltas de quien es miembro sólo de ellas,
+// aunque la ruta no sea de una sede (docs/spec/workspace-selection/spec.md).
+const READS_CLINICS_WITHOUT_ROUTE = ["ListMembershipsFunction"];
+
 test("toda Lambda de una ruta privada puede leer al usuario de la sesión y sus memberships", () => {
   const template = synthesizeBackend();
 
@@ -649,7 +682,8 @@ test("toda Lambda de una ruta privada puede leer al usuario de la sesión y sus 
     const clinicReads = accessByAction(template, logicalId)["dynamodb:GetItem"];
     assert.equal(
       clinicReads?.includes("CLINIC#*") ?? false,
-      resourceType === "CLINIC",
+      resourceType === "CLINIC" ||
+        READS_CLINICS_WITHOUT_ROUTE.some((name) => logicalId.startsWith(name)),
       logicalId,
     );
   }

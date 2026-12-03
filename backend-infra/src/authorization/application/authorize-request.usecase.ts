@@ -4,17 +4,11 @@ import {
   MEMBERSHIP_RESOURCE_TYPES,
   MEMBERSHIP_ROLES,
   type Membership,
-  type MembershipRole,
+  ROLE_RANK,
 } from "../domain/membership.entity";
 import type { ISessionRepository } from "../domain/repository/session.repository";
 import type { SessionUser } from "../domain/session-user.entity";
 import type { IClinicOrganizations } from "./ports/clinic-organizations.port";
-
-const ROLE_RANK: Record<MembershipRole, number> = {
-  ADMIN: 100,
-  DOCTOR: 50,
-  USER: 10,
-};
 
 export const ROUTE_POLICY_VARIABLE = "ROUTE_POLICY";
 export const RESOURCE_ID_PARAMETER = "resourceId";

@@ -11,14 +11,21 @@ import type {
 } from "../src/subdomains/accounts/domain/subscription.entity";
 import type { IIdempotentResponses } from "../src/subdomains/organizations/application/ports/idempotent-responses.port";
 import type {
+  CreateAccountOrganizationOutcome,
   CreateOrganizationOutcome,
   IOrganizations,
 } from "../src/subdomains/organizations/domain/repository/organization.repository";
 import type {
   IOrganizationDirectory,
+  ClinicInOrganization,
+  OrganizationName,
   OrganizationWithClinics,
 } from "../src/subdomains/organizations/domain/repository/organization-directory.repository";
-import type { OwnerOrganization } from "../src/subdomains/organizations/domain/organization.entity";
+import type {
+  AccountOrganization,
+  OwnerOrganization,
+} from "../src/subdomains/organizations/domain/organization.entity";
+import { normalizeOrganizationName } from "../src/subdomains/organizations/domain/organization-name";
 import type { ISchedules } from "../src/subdomains/doctors/domain/repository/schedule.repository";
 import type { Schedule } from "../src/subdomains/doctors/domain/schedule.entity";
 import type { WeeklyScheduleVO } from "../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
@@ -645,9 +652,16 @@ export class InMemoryOrganizations
   implements IOrganizations, IIdempotentResponses
 {
   readonly created: OwnerOrganization[] = [];
+  readonly createdEmpty: AccountOrganization[] = [];
   readonly responses = new Map<string, Record<string, string>>();
+  // Los nombres tomados, por cuenta y normalizados, como el ítem ORG_NAME.
+  readonly takenNames = new Set<string>();
   inFlight = false;
   failOnWrite = false;
+
+  private nameKey({ accountId, name }: { accountId: string; name: string }) {
+    return `${accountId}#${normalizeOrganizationName(name)}`;
+  }
 
   async createOwnerOrganization(
     ownerOrganization: OwnerOrganization,
@@ -655,12 +669,27 @@ export class InMemoryOrganizations
   ): Promise<CreateOrganizationOutcome> {
     if (this.failOnWrite) throw new Error("DynamoDB no disponible");
     if (this.inFlight) return "in-flight";
+    // Como la transacción: la idempotencia se revisa antes que el nombre.
     if (this.responses.has(key)) return "repeated";
+    const name = this.nameKey(ownerOrganization.organization);
+    if (this.takenNames.has(name)) return "name-taken";
+    this.takenNames.add(name);
     this.responses.set(key, {
       organizationId: ownerOrganization.organization.id,
       clinicId: ownerOrganization.clinic.id,
     });
     this.created.push(ownerOrganization);
+    return "created";
+  }
+
+  async createAccountOrganization(
+    accountOrganization: AccountOrganization,
+  ): Promise<CreateAccountOrganizationOutcome> {
+    if (this.failOnWrite) throw new Error("DynamoDB no disponible");
+    const name = this.nameKey(accountOrganization.organization);
+    if (this.takenNames.has(name)) return "name-taken";
+    this.takenNames.add(name);
+    this.createdEmpty.push(accountOrganization);
     return "created";
   }
 
@@ -672,7 +701,34 @@ export class InMemoryOrganizations
 export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
   readonly organizations = new Map<string, OrganizationWithClinics>();
   readonly requested: string[][] = [];
+  // Las cuentas que ya tienen alguna organización.
+  readonly accountsWithOrganizations = new Set<string>();
+  // Sedes recién creadas que el índice de su organización todavía no devuelve.
+  readonly notYetIndexedClinics = new Set<string>();
   failOnRead = false;
+
+  async findClinics(clinicIds: string[]): Promise<ClinicInOrganization[]> {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+    return [...this.organizations.values()].flatMap(({ id, clinics }) =>
+      clinics
+        .filter((clinic) => clinicIds.includes(clinic.id))
+        .map((clinic) => ({ ...clinic, organizationId: id })),
+    );
+  }
+
+  async findOrganizationNames(
+    organizationIds: string[],
+  ): Promise<OrganizationName[]> {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+    return organizationIds.flatMap((id) => {
+      const organization = this.organizations.get(id);
+      return organization ? [{ id, name: organization.name }] : [];
+    });
+  }
+
+  async hasOrganizations(accountId: string): Promise<boolean> {
+    return this.accountsWithOrganizations.has(accountId);
+  }
 
   async findWithClinics(
     organizationIds: string[],
@@ -681,7 +737,11 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
     this.requested.push(organizationIds);
     return organizationIds.flatMap((id) => {
       const organization = this.organizations.get(id);
-      return organization ? [organization] : [];
+      if (!organization) return [];
+      const clinics = organization.clinics.filter(
+        ({ id: clinicId }) => !this.notYetIndexedClinics.has(clinicId),
+      );
+      return [{ ...organization, clinics }];
     });
   }
 }

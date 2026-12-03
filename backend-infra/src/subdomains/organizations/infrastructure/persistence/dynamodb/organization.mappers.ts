@@ -4,6 +4,7 @@ import {
   memberGsi1Sk,
   membershipSk,
   NO_SORT_KEY,
+  organizationNamePk,
   organizationPk,
   userPk,
 } from "../../../../../dynamodb/keys";
@@ -12,13 +13,16 @@ import type {
   NewMembership,
   Organization,
 } from "../../../domain/organization.entity";
+import { normalizeOrganizationName } from "../../../domain/organization-name";
 import {
   CLINIC_ITEM_TYPE,
   type ClinicDynamoDBSchema,
   MEMBERSHIP_ITEM_TYPE,
   type MembershipDynamoDBSchema,
   ORGANIZATION_ITEM_TYPE,
+  ORGANIZATION_NAME_ITEM_TYPE,
   type OrganizationDynamoDBSchema,
+  type OrganizationNameDynamoDBSchema,
 } from "./organization.schema";
 
 export const fromOrganizationToDynamo = ({
@@ -34,6 +38,19 @@ export const fromOrganizationToDynamo = ({
   Name: name,
   GSI1PK: accountPk(accountId),
   GSI1SK: organizationPk(id),
+});
+
+export const fromOrganizationNameToDynamo = ({
+  id,
+  accountId,
+  name,
+}: Organization): OrganizationNameDynamoDBSchema => ({
+  PK: organizationNamePk(accountId, normalizeOrganizationName(name)),
+  SK: NO_SORT_KEY,
+  ItemType: ORGANIZATION_NAME_ITEM_TYPE,
+  AccountId: accountId,
+  OrganizationId: id,
+  Name: name,
 });
 
 export const fromClinicToDynamo = ({

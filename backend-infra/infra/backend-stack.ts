@@ -75,11 +75,28 @@ const ME_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["USER#*"],
 };
 // De quién es la cuenta; la organización, su sede, las memberships del dueño
-// (en su partición) y el registro del pedido, en una transacción; y la
-// respuesta guardada si el pedido se repite.
+// (en su partición), su nombre (en su propia partición) y el registro del pedido,
+// en una transacción; y la respuesta guardada si el pedido se repite.
 const CREATE_ORGANIZATION_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "IDEMPOTENCY#*"],
-  "dynamodb:PutItem": ["ORG#*", "CLINIC#*", "USER#*", "IDEMPOTENCY#*"],
+  "dynamodb:PutItem": [
+    "ORG#*",
+    "CLINIC#*",
+    "USER#*",
+    "ORG_NAME#*",
+    "IDEMPOTENCY#*",
+  ],
+};
+// De quién es la cuenta; si ya tiene organizaciones sale del índice. La
+// organización, la membership ADMIN y el nombre, en una transacción.
+const CREATE_ACCOUNT_ORGANIZATION_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*"],
+  "dynamodb:PutItem": ["ORG#*", "USER#*", "ORG_NAME#*"],
+};
+// Las organizaciones y las sedes sueltas por su id; las sedes de cada
+// organización salen del índice.
+const LIST_MEMBERSHIPS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ORG#*", "CLINIC#*"],
 };
 // El horario del médico en la sede, en su partición. La policy lee además la
 // sede (CLINIC_ROUTE_ACCESS) para heredar el rol de su organización.
@@ -413,6 +430,50 @@ export class BackendStack extends Stack {
     );
     grantIndexQuery(
       listOrganizationsFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+    );
+
+    const createAccountOrganizationFunction = this.subdomainFunction(
+      "organizations",
+      "CreateAccountOrganizationFunction",
+      "create-account-organization",
+      "Creates an empty organization in the signed-in user's account.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/accounts/me/organizations",
+      "POST",
+      createAccountOrganizationFunction,
+      {},
+      CREATE_ACCOUNT_ORGANIZATION_ACCESS,
+    );
+    grantIndexQuery(
+      createAccountOrganizationFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+    );
+
+    const listMembershipsFunction = this.subdomainFunction(
+      "organizations",
+      "ListMembershipsFunction",
+      "list-memberships",
+      "Lists the organizations and clinics the signed-in user can enter.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me/memberships",
+      "GET",
+      listMembershipsFunction,
+      {},
+      LIST_MEMBERSHIPS_ACCESS,
+    );
+    grantIndexQuery(
+      listMembershipsFunction,
       database.table,
       ORGANIZATION_INDEX,
     );

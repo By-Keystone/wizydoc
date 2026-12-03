@@ -7,6 +7,7 @@ import {
   NOT_ACCOUNT_OWNER,
   ORGANIZATION_FAILED,
   ORGANIZATION_IN_FLIGHT,
+  ORGANIZATION_NAME_TAKEN,
 } from "../../../src/subdomains/organizations/handlers/http-messages";
 import {
   buildUser,
@@ -87,7 +88,7 @@ test("POST /api/organizations crea la organización, la sede, la membership ADMI
   );
 });
 
-test("el mismo pedido de crear una organización, repetido dentro de 24 horas, crea una sola y responde las dos veces el mismo 201, con los mismos ids", async () => {
+test("repetir el pedido idéntico del onboarding sigue respondiendo lo mismo que la primera vez: crea una sola organización y responde las dos veces el mismo 201, con los mismos ids", async () => {
   const { call, organizations } = organizationFlow();
 
   const first = await call();
@@ -124,16 +125,35 @@ test("si el pedido idéntico todavía no termina, responde 409 sin crear nada", 
   assert.equal(organizations.created.length, 0);
 });
 
-test("un pedido con algún dato distinto crea otra organización en la misma cuenta", async () => {
+// La spec del onboarding por subdominio decía «con algún dato distinto»;
+// desde workspace-selection, el nombre tampoco puede repetirse.
+test("un pedido con otro nombre crea otra organización en la misma cuenta", async () => {
   const { call, organizations } = organizationFlow();
 
   const first = await call();
   const second = await call(
-    bodyEvent({ ...validBody, specialty: "Cardiología" }),
+    bodyEvent({ ...validBody, name: "Consultorio Larco" }),
   );
 
   assert.equal(organizations.created.length, 2);
   assert.notDeepEqual(body(second), body(first));
+});
+
+test("el consultorio del onboarding con un nombre que ya existe en la cuenta responde 409", async () => {
+  const { call, organizations } = organizationFlow();
+  await call();
+
+  const response = await call(
+    bodyEvent({
+      ...validBody,
+      name: ` ${validBody.name.toUpperCase()} `,
+      specialty: "Cardiología",
+    }),
+  );
+
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(body(response), { message: ORGANIZATION_NAME_TAKEN });
+  assert.equal(organizations.created.length, 1);
 });
 
 test("sólo el dueño de la cuenta puede crear la organización; otro usuario recibe 403", async () => {

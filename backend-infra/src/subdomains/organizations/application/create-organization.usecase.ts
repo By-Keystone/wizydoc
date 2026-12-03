@@ -39,7 +39,8 @@ export type CreateOrganizationInput = z.output<
 export type CreateOrganizationResult =
   | { kind: "created"; organizationId: ULID; clinicId: ULID }
   | { kind: "not-account-owner" }
-  | { kind: "in-flight" };
+  | { kind: "in-flight" }
+  | { kind: "name-taken" };
 
 export class CreateOrganizationUseCase {
   constructor(
@@ -79,6 +80,7 @@ export class CreateOrganizationUseCase {
       };
     }
     if (outcome === "in-flight") return { kind: "in-flight" };
+    if (outcome === "name-taken") return { kind: "name-taken" };
 
     // Un pedido idéntico ya la creó: se responde lo mismo que entonces.
     const previous = await this.idempotentResponses.findResponse(key, now);
