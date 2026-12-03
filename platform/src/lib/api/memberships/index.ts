@@ -17,10 +17,12 @@ export type Membership = {
     resourceId: string;
     name: string;
   };
+  // Opcionales: `backend-infra` no los devuelve y la pantalla no los usa
+  // (D-1 de docs/features/seleccion-recursos/plan.md).
   membership: {
-    membershipId: string;
+    membershipId?: string;
     role: MembershipRole;
-    joinedAt: Date;
+    joinedAt?: Date;
   } | null;
   accountId: string | null;
   clinics: ClinicAccess[];

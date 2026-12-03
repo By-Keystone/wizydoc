@@ -31,6 +31,17 @@ export const serverlessOrganizationsApi = {
       body: clinic,
       session: true,
     }),
+  /**
+   * «Crear organización» de «Elige dónde entrar»: una organización vacía, con
+   * quien la crea como `ADMIN`. Un nombre que ya existe en la cuenta responde
+   * 409.
+   */
+  createEmpty: (name: string) =>
+    backendFetch("/api/accounts/me/organizations", {
+      method: "POST",
+      body: { name },
+      session: true,
+    }),
   /** Las organizaciones de las que la persona es miembro, con sus sedes. */
   list: async (): Promise<ServerlessOrganization[]> => {
     const response = await backendFetch("/api/organizations", {

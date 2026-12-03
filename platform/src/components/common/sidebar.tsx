@@ -13,7 +13,7 @@ import { switchWorkspacePath } from "@/lib/auth/workspace-paths";
 import { cn } from "@/lib/utils";
 import { useParams, usePathname, useRouter } from "next/navigation";
 
-export function Sidebar() {
+export function Sidebar({ serverless }: { serverless: boolean }) {
   const { membership, user } = useApp();
   const params = useParams<{ accountId: string }>();
   const router = useRouter();
@@ -75,6 +75,7 @@ export function Sidebar() {
     <UserMenu
       user={user}
       placement="sidebar"
+      serverless={serverless}
       subtitle={membership.resourceName}
       profileHref={profileHref}
       active={pathname === profileHref}

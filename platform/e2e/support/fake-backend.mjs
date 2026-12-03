@@ -28,7 +28,22 @@ const addressByEmail = new Map();
 const FAILING_SPECIALTY = "Falla";
 // Quien guardó este nombre en «Tus datos» recibe 500 al guardar el plan.
 const FAILING_PLAN_GIVEN_NAME = "FallaPlan";
+// Las organizaciones vacías de «Crear organización», por correo.
+const extraOrganizationsByEmail = new Map();
+const ONBOARDING_ORGANIZATION_NAME = "Consultorio";
+const DUPLICATED_NAME_MESSAGE = "Ya tienes una organización con ese nombre.";
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
+
+// Como `normalizeOrganizationName` de backend-infra, sin el caso de la ñ: no
+// lo necesitan las pruebas.
+function normalizeName(name) {
+  return name
+    .normalize("NFD")
+    .replace(/\p{Mn}/gu, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 // El paso que calcula backend-infra (`onboardingStepOf`), hasta donde llega
 // este falso backend.
@@ -343,6 +358,72 @@ const server = createServer(async (request, response) => {
         ]
       : [];
     return sendJson(response, 200, { organizations });
+  }
+
+  if (
+    request.method === "GET" &&
+    url.pathname === "/api/users/me/memberships"
+  ) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    // El dueño que hizo el onboarding: `ADMIN` de la organización y médico de
+    // su sede, como en la spec.
+    const onboarding = emailsWithClinic.has(sessionEmail)
+      ? [
+          {
+            id: `org-${sessionEmail}`,
+            name: ONBOARDING_ORGANIZATION_NAME,
+            role: "ADMIN",
+            clinics: [
+              {
+                id: `clinic-${sessionEmail}`,
+                name: ONBOARDING_ORGANIZATION_NAME,
+                address: addressByEmail.get(sessionEmail) ?? "",
+                role: "ADMIN",
+                accessVia: "INHERITED_FROM_ORG",
+                attends: true,
+              },
+            ],
+          },
+        ]
+      : [];
+    const extra = (extraOrganizationsByEmail.get(sessionEmail) ?? []).map(
+      (organization) => ({ ...organization, role: "ADMIN", clinics: [] }),
+    );
+    const organizations = [...onboarding, ...extra].sort((a, b) =>
+      a.name.localeCompare(b.name, "es"),
+    );
+    return sendJson(response, 200, { organizations });
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/api/accounts/me/organizations"
+  ) {
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: sessionEmail ?? "", body });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const name = String(body.name ?? "").trim();
+    const extra = extraOrganizationsByEmail.get(sessionEmail) ?? [];
+    const taken = [
+      ...(emailsWithClinic.has(sessionEmail)
+        ? [ONBOARDING_ORGANIZATION_NAME]
+        : []),
+      ...extra.map((organization) => organization.name),
+    ].map(normalizeName);
+    if (taken.includes(normalizeName(name))) {
+      return sendJson(response, 409, { message: DUPLICATED_NAME_MESSAGE });
+    }
+    const organizationId = `org-${sessionEmail}-${extra.length + 1}`;
+    extraOrganizationsByEmail.set(sessionEmail, [
+      ...extra,
+      { id: organizationId, name },
+    ]);
+    return sendJson(response, 201, { organizationId });
   }
 
   if (schedulePath) {
