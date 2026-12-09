@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  addDays,
   clinicMonthOf,
+  dayOfWeekOf,
   toWallTime,
   wallTimeSchema,
   wallTimeToInstant,
@@ -46,4 +48,15 @@ test("una hora de pared que no existe, o que no está en su única forma, no es 
     wallTimeSchema.safeParse({ date: "2026-03-02", time: "09:00" }).success,
     true,
   );
+});
+
+test("sumar días cruza el fin de mes y de año", () => {
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(addDays("2027-03-01", -1), "2027-02-28");
+});
+
+test("el día de la semana va de 0 (domingo) a 6 (sábado)", () => {
+  assert.equal(dayOfWeekOf("2026-12-13"), 0);
+  assert.equal(dayOfWeekOf("2026-12-14"), 1);
+  assert.equal(dayOfWeekOf("2026-12-19"), 6);
 });

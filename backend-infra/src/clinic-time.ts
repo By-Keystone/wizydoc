@@ -73,3 +73,15 @@ export const wallTimeSchema = z
     // Con la forma ya inválida no hay instante que comparar.
     { when: ({ issues }) => issues.length === 0 },
   );
+
+/** Un día de calendario (`AAAA-MM-DD`) más o menos `days` días. */
+export const addDays = (date: string, days: number): string => {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days))
+    .toISOString()
+    .slice(0, 10);
+};
+
+/** El día de la semana de una fecha, de 0 (domingo) a 6 (sábado). */
+export const dayOfWeekOf = (date: string): number =>
+  new Date(`${date}T00:00:00Z`).getUTCDay();

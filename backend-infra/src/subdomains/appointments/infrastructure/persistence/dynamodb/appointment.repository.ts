@@ -5,6 +5,10 @@ import {
   TransactWriteCommand,
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
+import type { WallTime } from "../../../../../clinic-time";
+import { clinicPk } from "../../../../../dynamodb/keys";
+import { queryAllPages } from "../../../../../dynamodb/query-all-pages";
+import { BLOCKING_STATUSES } from "../../../domain/appointment.entity";
 import type {
   Booking,
   BookingOutcome,
@@ -21,10 +25,15 @@ import {
 } from "./appointment.mappers";
 import {
   ACCOUNT_BOOKINGS_ITEM_TYPE,
+  APPOINTMENT_ITEM_TYPE,
+  type AppointmentDynamoDBSchema,
   PATIENT_DOCUMENT_ITEM_TYPE,
   type PatientDocumentDynamoDBSchema,
 } from "./appointment.schema";
 
+/** GSI1 agrupa bajo `CLINIC#<id>` las citas de la sede. */
+const CLINIC_INDEX = "GSI1";
+const APPOINTMENT_KEY_PREFIX = "APPOINTMENT#";
 const CONDITION_FAILED = "ConditionalCheckFailed";
 const TRANSACTION_CONFLICT = "TransactionConflict";
 
@@ -57,6 +66,52 @@ export class AppointmentRepository implements IAppointments {
     return item?.ItemType === PATIENT_DOCUMENT_ITEM_TYPE
       ? item.PatientId
       : undefined;
+  }
+
+  async findBlockingWallTimes(
+    clinicId: ULID,
+    doctorUserId: ULID,
+    from: Date,
+    to: Date,
+  ): Promise<WallTime[]> {
+    // Las claves siguen con `#<id>` después del instante: `BETWEEN` con el
+    // instante de `to` solo deja afuera las citas de ese instante, y así el
+    // rango es `[from, to)`.
+    const items = await queryAllPages<
+      Pick<
+        AppointmentDynamoDBSchema,
+        "ItemType" | "DoctorUserId" | "Status" | "WallDate" | "WallTime"
+      >
+    >(this.client, {
+      TableName: this.tableName,
+      IndexName: CLINIC_INDEX,
+      KeyConditionExpression:
+        "#GSI1PK = :clinic AND #GSI1SK BETWEEN :from AND :to",
+      ProjectionExpression:
+        "#ItemType, #DoctorUserId, #Status, #WallDate, #WallTime",
+      ExpressionAttributeNames: {
+        "#GSI1PK": "GSI1PK",
+        "#GSI1SK": "GSI1SK",
+        "#ItemType": "ItemType",
+        "#DoctorUserId": "DoctorUserId",
+        "#Status": "Status",
+        "#WallDate": "WallDate",
+        "#WallTime": "WallTime",
+      },
+      ExpressionAttributeValues: {
+        ":clinic": clinicPk(clinicId),
+        ":from": `${APPOINTMENT_KEY_PREFIX}${from.toISOString()}`,
+        ":to": `${APPOINTMENT_KEY_PREFIX}${to.toISOString()}`,
+      },
+    });
+    return items
+      .filter(
+        (item) =>
+          item.ItemType === APPOINTMENT_ITEM_TYPE &&
+          item.DoctorUserId === doctorUserId &&
+          BLOCKING_STATUSES.includes(item.Status),
+      )
+      .map((item) => ({ date: item.WallDate, time: item.WallTime }));
   }
 
   // `attribute_not_exists`: en el horario y el documento es la regla del

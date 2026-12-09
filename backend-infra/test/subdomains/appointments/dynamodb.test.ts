@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import type {
   GetCommandInput,
+  QueryCommandInput,
   TransactWriteCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
@@ -11,8 +12,9 @@ import {
   documentNumberSchema,
 } from "../../../src/subdomains/appointments/domain/patient.entity";
 import type { Booking } from "../../../src/subdomains/appointments/domain/repository/appointment.repository";
+import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { AppointmentRepository } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.repository";
-import { capturingClient } from "../../fakes";
+import { capturingClient, sequenceClient } from "../../fakes";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const CLINIC = "01M6MSQWFCK15Q3X04AQEQ0SC1";
@@ -240,4 +242,87 @@ test("la ficha de un documento se busca por su clave, con lectura consistente", 
   });
   assert.equal(get.ConsistentRead, true);
   assert.equal(patientId, newPatient.id);
+});
+
+test("las citas que ocupan el horario salen del índice de la sede en [desde, hasta), sólo las del médico y con estado que bloquea", async () => {
+  const from = new Date("2026-12-15T05:00:00.000Z");
+  const to = new Date("2026-12-16T05:00:00.000Z");
+  const item = (overrides: object) => ({
+    ItemType: "APPOINTMENT",
+    DoctorUserId: DOCTOR,
+    Status: "PENDING",
+    WallDate: "2026-12-15",
+    WallTime: "09:00",
+    ...overrides,
+  });
+  const { client, inputs } = sequenceClient(
+    {
+      Items: [item({}), item({ Status: "CANCELLED", WallTime: "09:30" })],
+      LastEvaluatedKey: { GSI1PK: `CLINIC#${CLINIC}` },
+    },
+    {
+      Items: [
+        item({ DoctorUserId: "01M6MSQWFCK15Q3X04AQEQ0SD9", WallTime: "10:00" }),
+        item({ ItemType: "OTHER", WallTime: "10:30" }),
+        item({ Status: "COMPLETED", WallTime: "11:00" }),
+      ],
+    },
+  );
+
+  const taken = await new AppointmentRepository(
+    client,
+    "MainTable",
+  ).findBlockingWallTimes(CLINIC, DOCTOR, from, to);
+
+  assert.deepEqual(taken, [
+    { date: "2026-12-15", time: "09:00" },
+    { date: "2026-12-15", time: "11:00" },
+  ]);
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(first.IndexName, "GSI1");
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":clinic": `CLINIC#${CLINIC}`,
+    ":from": "APPOINTMENT#2026-12-15T05:00:00.000Z",
+    ":to": "APPOINTMENT#2026-12-16T05:00:00.000Z",
+  });
+  assert.ok(second.ExclusiveStartKey);
+});
+
+test("de las memberships directas de la sede sólo cuentan las DOCTOR: un ADMIN o un USER directo no recibe reservas", async () => {
+  const membership = (UserId: string, Role: string) => ({
+    ItemType: "MEMBERSHIP",
+    UserId,
+    Role,
+    Specialties: ["Pediatría"],
+  });
+  const { client } = sequenceClient({
+    Items: [
+      membership(DOCTOR, "DOCTOR"),
+      membership("01M6MSQWFCK15Q3X04AQEQ0SD8", "ADMIN"),
+      membership("01M6MSQWFCK15Q3X04AQEQ0SD9", "USER"),
+    ],
+  });
+
+  const doctors = await new DynamoDBBookingDirectory(
+    client,
+    "MainTable",
+  ).findDoctorMemberships(CLINIC);
+
+  assert.deepEqual(doctors, [{ userId: DOCTOR, specialties: ["Pediatría"] }]);
+});
+
+test("el portal lee del usuario sólo su nombre y su tratamiento, nunca su correo ni su teléfono", async () => {
+  const { client, inputs } = capturingClient({ response: {} });
+
+  await new DynamoDBBookingDirectory(client, "MainTable").findDoctorName(
+    DOCTOR,
+  );
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(Object.values(get.ExpressionAttributeNames ?? {}).sort(), [
+    "FamilyName",
+    "GivenName",
+    "ItemType",
+    "Treatment",
+  ]);
 });

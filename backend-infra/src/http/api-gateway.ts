@@ -19,6 +19,12 @@ export interface ApiGatewayEvent {
   headers: Record<string, string | undefined> | null;
 }
 
+/** Una ruta pública con parámetros: la ruta y la consulta. */
+export interface PublicApiGatewayEvent extends ApiGatewayEvent {
+  pathParameters: Record<string, string | undefined> | null;
+  queryStringParameters: Record<string, string | undefined> | null;
+}
+
 export interface PrivateApiGatewayEvent extends ApiGatewayEvent {
   pathParameters: Record<string, string | undefined> | null;
   requestContext: {
