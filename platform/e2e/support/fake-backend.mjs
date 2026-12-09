@@ -436,6 +436,40 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 201, { organizationId });
   }
 
+  const summaryPath = /^\/api\/organizations\/([^/]+)\/summary$/.exec(
+    url.pathname,
+  );
+  if (request.method === "GET" && summaryPath) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const organizationId = decodeURIComponent(summaryPath[1]);
+    const extra = extraOrganizationsByEmail.get(sessionEmail) ?? [];
+    const isOnboardingOrganization =
+      organizationId === `org-${sessionEmail}` &&
+      emailsWithClinic.has(sessionEmail);
+    if (
+      !isOnboardingOrganization &&
+      !extra.some(({ id }) => id === organizationId)
+    ) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    // Aquí toda organización es del `ADMIN` que la creó: el 403 de un miembro
+    // que no es `ADMIN` no se modela, porque la página sólo pide el resumen
+    // para el `ADMIN`.
+    // Como backend-infra: el dueño atiende en su sede y cuenta como médico
+    // sólo si guardó su horario. Las organizaciones de «Crear organización»
+    // no tienen sedes.
+    return sendJson(response, 200, {
+      clinicCount: isOnboardingOrganization ? 1 : 0,
+      doctorCount:
+        isOnboardingOrganization && scheduleByEmail.has(sessionEmail) ? 1 : 0,
+    });
+  }
+
   if (schedulePath) {
     const clinicId = decodeURIComponent(schedulePath[1]);
     const body = request.method === "PUT" ? await readBody(request) : undefined;
