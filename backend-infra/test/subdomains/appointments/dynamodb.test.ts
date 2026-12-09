@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} from "@aws-sdk/client-dynamodb";
 import type {
   GetCommandInput,
+  PutCommandInput,
   QueryCommandInput,
   TransactWriteCommandInput,
 } from "@aws-sdk/lib-dynamodb";
@@ -13,6 +17,7 @@ import {
 } from "../../../src/subdomains/appointments/domain/patient.entity";
 import type { Booking } from "../../../src/subdomains/appointments/domain/repository/appointment.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
+import { DynamoDBMissedBookings } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/missed-bookings";
 import { AppointmentRepository } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.repository";
 import { capturingClient, sequenceClient } from "../../fakes";
 
@@ -325,4 +330,77 @@ test("el portal lee del usuario sólo su nombre y su tratamiento, nunca su corre
     "ItemType",
     "Treatment",
   ]);
+});
+
+test("la reserva perdida se guarda en la cuenta y el mes de Lima de la visita", async () => {
+  // 23:30 del 31 de diciembre en Lima: en UTC ya es enero.
+  const at = new Date("2027-01-01T04:30:00.000Z");
+  const { client, inputs } = capturingClient();
+
+  const recorded = await new DynamoDBMissedBookings(client, "MainTable").record(
+    ACCOUNT,
+    CLINIC,
+    at,
+    7,
+  );
+
+  const [put] = inputs as PutCommandInput[];
+  assert.equal(put.Item?.PK, `MISSED_BOOKINGS#${ACCOUNT}#2026-12`);
+  assert.equal(recorded, true);
+  assert.equal(put.Item?.SK, `${CLINIC}#2026-12-31#07`);
+  assert.equal(put.Item?.ItemType, "MISSED_BOOKING");
+  assert.equal(put.ConditionExpression, "attribute_not_exists(PK)");
+  // Se borra sola al año.
+  assert.equal(
+    put.Item?.DeleteAfter,
+    Math.floor(at.getTime() / 1000) + 366 * 24 * 60 * 60,
+  );
+});
+
+test("las reservas perdidas de una sede en un día se cuentan en su mes, con lectura consistente", async () => {
+  const { client, inputs } = capturingClient({ response: { Count: 7 } });
+
+  const count = await new DynamoDBMissedBookings(
+    client,
+    "MainTable",
+  ).countForClinicOn(ACCOUNT, CLINIC, new Date("2026-12-14T15:10:00.000Z"));
+
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(count, 7);
+  assert.equal(query.Select, "COUNT");
+  assert.equal(query.ConsistentRead, true);
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":month": `MISSED_BOOKINGS#${ACCOUNT}#2026-12`,
+    ":day": `${CLINIC}#2026-12-14#`,
+  });
+});
+
+test("las reservas del mes de la cuenta se leen del ítem que suma la transacción, con lectura consistente", async () => {
+  const { client, inputs } = capturingClient({
+    response: { Item: { ItemType: "ACCOUNT_BOOKINGS", Count: 8 } },
+  });
+
+  const count = await new AppointmentRepository(
+    client,
+    "MainTable",
+  ).countBookings(ACCOUNT, "2026-12");
+
+  const [get] = inputs as GetCommandInput[];
+  assert.equal(count, 8);
+  assert.deepEqual(get.Key, { PK: `BOOKINGS#${ACCOUNT}#2026-12`, SK: "!" });
+  assert.equal(get.ConsistentRead, true);
+});
+
+test("dos visitas a la vez no pueden tomar el mismo número del día: la segunda no se registra", async () => {
+  const taken = new ConditionalCheckFailedException({
+    message: "The conditional request failed",
+    $metadata: {},
+  });
+
+  const recorded = await new DynamoDBMissedBookings(
+    capturingClient({ failure: taken }).client,
+    "MainTable",
+  ).record(ACCOUNT, CLINIC, new Date("2026-12-14T15:10:00.000Z"), 3);
+
+  assert.equal(recorded, false);
 });

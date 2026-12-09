@@ -132,6 +132,32 @@ export const accountBookingsPk = (
   bookingMonth: string,
 ): AccountBookingsPk => `BOOKINGS#${accountId}#${bookingMonth}`;
 
+/**
+ * Las reservas perdidas de una cuenta en un mes de Lima: una por visita al
+ * link cerrado, ordenadas por sede y día (docs/spec/booking-closed-link). El
+ * final de la clave es su número en el día (`00` a `49`): dos visitas a la
+ * vez no pueden tomar el mismo, y así el máximo por sede y día es exacto.
+ */
+export type MissedBookingsPk = `MISSED_BOOKINGS#${string}#${string}`;
+export const missedBookingsPk = (
+  accountId: string,
+  month: string,
+): MissedBookingsPk => `MISSED_BOOKINGS#${accountId}#${month}`;
+
+/** El comienzo de las claves de las reservas perdidas de una sede en un día. */
+export const missedBookingsOfClinicOnPrefix = (
+  clinicId: string,
+  date: string,
+): `${string}#${string}#` => `${clinicId}#${date}#`;
+
+export type MissedBookingSk = `${string}#${string}#${string}`;
+export const missedBookingSk = (
+  clinicId: string,
+  date: string,
+  numberInDay: number,
+): MissedBookingSk =>
+  `${missedBookingsOfClinicOnPrefix(clinicId, date)}${String(numberInDay).padStart(2, "0")}`;
+
 export type PatientPk = `PATIENT#${string}`;
 export const patientPk = (patientId: string): PatientPk =>
   `PATIENT#${patientId}`;

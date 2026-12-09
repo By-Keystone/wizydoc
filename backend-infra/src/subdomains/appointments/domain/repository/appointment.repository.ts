@@ -38,6 +38,8 @@ export interface IAppointments {
     from: Date,
     to: Date,
   ): Promise<WallTime[]>;
+  /** Las reservas de la cuenta en un mes de Lima (`AAAA-MM`). */
+  countBookings(accountId: ULID, month: string): Promise<number>;
   /** La ficha (si es nueva), la cita, el horario y el mes, en una transacción. */
   book(booking: Booking): Promise<BookingOutcome>;
 }

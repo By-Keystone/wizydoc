@@ -22,7 +22,9 @@ import {
   InMemoryAppointmentEmails,
   InMemoryAppointments,
   InMemoryBookingDirectory,
+  InMemoryMissedBookings,
 } from "../../fakes";
+import { MissedBookingRecorder } from "../../../src/subdomains/appointments/application/missed-booking-recorder";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const OTHER_ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA2";
@@ -64,6 +66,7 @@ const reserveFlow = ({
     address: "Av. Larco 123",
     accountId: ACCOUNT,
     organizationId: ORGANIZATION,
+    patientContact: null,
   });
   directory.doctorMemberships.set(SEDE, [
     { userId: ANA, specialties: ["Pediatría"] },
@@ -80,10 +83,12 @@ const reserveFlow = ({
   const plans = new InMemoryAccountPlans();
   plans.plans.set(ACCOUNT, plan);
   const emails = new InMemoryAppointmentEmails();
+  const missedBookings = new InMemoryMissedBookings();
   return {
     directory,
     appointments,
     emails,
+    missedBookings,
     call: async (body: unknown = validBody()) => {
       const response = await handleReserveAppointment(
         { body: JSON.stringify(body), headers: {} },
@@ -102,6 +107,7 @@ const reserveFlow = ({
               async () => {},
             ),
             emails,
+            new MissedBookingRecorder(missedBookings, () => NOW),
             () => NOW,
           ),
           now: () => NOW,
@@ -350,4 +356,31 @@ test("un nombre con un link llega al correo enmascarado, sin el link", async () 
     flow.emails.sent[0].patientName,
     "re**** tu pa** en ht************* x",
   );
+});
+
+test("reservar con el link cerrado registra una reserva perdida", async () => {
+  const flow = reserveFlow();
+  flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 10);
+
+  await flow.call();
+
+  assert.deepEqual(
+    flow.missedBookings.recorded.map(({ accountId, clinicId }) => ({
+      accountId,
+      clinicId,
+    })),
+    [{ accountId: ACCOUNT, clinicId: SEDE }],
+  );
+});
+
+test("si registrar la reserva perdida falla, reservar igual responde 409 con BOOKING_CLOSED", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const flow = reserveFlow();
+  flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 10);
+  flow.missedBookings.failOnRecord = true;
+
+  const { status, body } = await flow.call();
+
+  assert.equal(status, 409);
+  assert.deepEqual(body, { message: BOOKING_CLOSED, code: "BOOKING_CLOSED" });
 });

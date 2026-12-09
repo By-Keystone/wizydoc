@@ -19,6 +19,7 @@ import type { BookAppointmentUseCase } from "./book-appointment.usecase";
 import type { IAccountPlans } from "./ports/account-plans.port";
 import type { IAppointmentEmails } from "./ports/appointment-emails.port";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
+import type { MissedBookingRecorder } from "./missed-booking-recorder";
 
 export const BOOKING_OPTION_UNAVAILABLE =
   "Ese médico o especialidad ya no está disponible en esta sede. Recarga la página y vuelve a elegirlos.";
@@ -110,6 +111,10 @@ export class ReserveAppointmentUseCase {
     private readonly plans: IAccountPlans,
     private readonly bookAppointment: Pick<BookAppointmentUseCase, "execute">,
     private readonly emails: IAppointmentEmails,
+    private readonly missedBookings: Pick<
+      MissedBookingRecorder,
+      "recordUnderDailyLimit"
+    >,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -183,7 +188,10 @@ export class ReserveAppointmentUseCase {
       monthlyCap: monthlyCapOf(plan),
     });
     if (result.kind === "slot-taken") return { kind: "slot-unavailable" };
-    if (result.kind === "cap-reached") return { kind: "booking-closed" };
+    if (result.kind === "cap-reached") {
+      await this.recordMissedBooking(clinic.accountId, clinic.id);
+      return { kind: "booking-closed" };
+    }
 
     // Con lo que se escribió, nunca con la ficha que ya existía: así nadie
     // averigua quién es paciente probando documentos. El nombre va
@@ -209,5 +217,18 @@ export class ReserveAppointmentUseCase {
       );
     }
     return { kind: "booked" };
+  }
+
+  // Una reserva con el link cerrado también es una reserva perdida
+  // (docs/spec/booking-closed-link). Si falla, la respuesta no cambia.
+  private async recordMissedBooking(accountId: string, clinicId: string) {
+    try {
+      await this.missedBookings.recordUnderDailyLimit(accountId, clinicId);
+    } catch (error) {
+      console.error(
+        "[reserve-appointment] falló registrar la reserva perdida:",
+        errorName(error),
+      );
+    }
   }
 }

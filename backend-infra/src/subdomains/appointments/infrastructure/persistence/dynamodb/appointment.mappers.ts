@@ -66,7 +66,10 @@ export const fromTakenSlotToDynamo = (
 export const accountBookingsKey = ({
   accountId,
   bookingMonth,
-}: Appointment): Pick<AccountBookingsDynamoDBSchema, "PK" | "SK"> => ({
+}: Pick<Appointment, "accountId" | "bookingMonth">): Pick<
+  AccountBookingsDynamoDBSchema,
+  "PK" | "SK"
+> => ({
   PK: accountBookingsPk(accountId, bookingMonth),
   SK: NO_SORT_KEY,
 });

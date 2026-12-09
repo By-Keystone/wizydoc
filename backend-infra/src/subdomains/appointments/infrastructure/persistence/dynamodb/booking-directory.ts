@@ -35,6 +35,10 @@ interface ClinicItem {
   Address: string;
   AccountId: ULID;
   OrganizationId: ULID;
+  // Hoy nadie lo escribe en backend-infra: llega con la configuración de la
+  // sede (docs/spec/booking-closed-link). El PR que lo escriba en
+  // `organizations` suma a contracts.test.ts un contacto que no sea nulo.
+  PatientContact?: string;
 }
 
 interface MembershipItem {
@@ -102,7 +106,15 @@ export class DynamoDBBookingDirectory implements IBookingDirectory {
   async findClinic(clinicId: ULID): Promise<BookingClinic | undefined> {
     const item = await this.getItem<ClinicItem>(
       { PK: clinicPk(clinicId), SK: NO_SORT_KEY },
-      ["ItemType", "Id", "Name", "Address", "AccountId", "OrganizationId"],
+      [
+        "ItemType",
+        "Id",
+        "Name",
+        "Address",
+        "AccountId",
+        "OrganizationId",
+        "PatientContact",
+      ],
     );
     return item?.ItemType === CLINIC_ITEM_TYPE
       ? {
@@ -111,6 +123,7 @@ export class DynamoDBBookingDirectory implements IBookingDirectory {
           address: item.Address,
           accountId: item.AccountId,
           organizationId: item.OrganizationId,
+          patientContact: item.PatientContact ?? null,
         }
       : undefined;
   }

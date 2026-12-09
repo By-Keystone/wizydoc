@@ -17,7 +17,8 @@ import type {
   IAppointmentEmails,
 } from "../src/subdomains/appointments/application/ports/appointment-emails.port";
 import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
-import type { WallTime } from "../src/clinic-time";
+import { toWallTime, type WallTime } from "../src/clinic-time";
+import type { IMissedBookings } from "../src/subdomains/appointments/application/ports/missed-bookings.port";
 import {
   type Appointment,
   BLOCKING_STATUSES,
@@ -837,6 +838,10 @@ export class InMemoryAppointments implements IAppointments {
     return this.documents.get(this.documentKey(accountId, document));
   }
 
+  async countBookings(accountId: string, month: string): Promise<number> {
+    return this.bookingsByMonth.get(`${accountId}#${month}`) ?? 0;
+  }
+
   async findBlockingWallTimes(
     clinicId: string,
     doctorUserId: string,
@@ -949,5 +954,25 @@ export class InMemoryAppointmentEmails implements IAppointmentEmails {
   async sendConfirmation(confirmation: AppointmentConfirmation) {
     if (this.failOnSend) throw new Error("SES no disponible");
     this.sent.push(confirmation);
+  }
+}
+
+export class InMemoryMissedBookings implements IMissedBookings {
+  readonly recorded: { accountId: string; clinicId: string; at: Date }[] = [];
+  failOnRecord = false;
+
+  async countForClinicOn(accountId: string, clinicId: string, at: Date) {
+    return this.recorded.filter(
+      (missed) =>
+        missed.accountId === accountId &&
+        missed.clinicId === clinicId &&
+        toWallTime(missed.at).date === toWallTime(at).date,
+    ).length;
+  }
+
+  async record(accountId: string, clinicId: string, at: Date) {
+    if (this.failOnRecord) throw new Error("DynamoDB no disponible");
+    this.recorded.push({ accountId, clinicId, at });
+    return true;
   }
 }

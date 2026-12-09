@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding y reservar desde el portal, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal y registrar una reserva perdida, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -89,6 +89,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/sign-up/confirm",
     "/api/auth/token/refresh",
     "/api/booking/appointments",
+    "/api/booking/clinics/{clinicId}/missed-bookings",
     "/api/organizations",
     "/api/users/me/onboarding/complete",
   ]);
@@ -100,6 +101,8 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/sign-up/confirm": "ConfirmSignUpFunction",
     "/api/auth/token/refresh": "RefreshSessionFunction",
     "/api/booking/appointments": "ReserveAppointmentFunction",
+    "/api/booking/clinics/{clinicId}/missed-bookings":
+      "RecordMissedBookingFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -143,6 +146,7 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
     [
       "/api/booking/clinics/{clinicId}",
       "/api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
+      "/api/booking/clinics/{clinicId}/status",
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/me",
       "/api/organizations",
@@ -159,19 +163,26 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
   assert.equal(httpMethods.includes("ANY"), false);
 });
 
+// La consulta al índice se lista aparte (`dynamodb:Query (índice)`): una
+// Lambda puede consultar la tabla y el índice con particiones distintas.
 const accessByAction = (template: Template, functionName: string) => {
   const statements: {
     Action: string | string[];
+    Resource: unknown;
     Condition?: Record<string, Record<string, string[]>>;
   }[] = JSON.parse(policyFor(template, functionName)).Statement;
-  return Object.fromEntries(
-    statements
-      .filter(({ Condition }) => Condition?.["ForAllValues:StringLike"])
-      .map(({ Action, Condition }) => [
-        Action,
-        Condition?.["ForAllValues:StringLike"]["dynamodb:LeadingKeys"],
-      ]),
-  );
+  const entries = statements
+    .filter(({ Condition }) => Condition?.["ForAllValues:StringLike"])
+    .map(({ Action, Resource, Condition }) => [
+      JSON.stringify(Resource).includes("/index/")
+        ? `${Action} (índice)`
+        : String(Action),
+      Condition?.["ForAllValues:StringLike"]["dynamodb:LeadingKeys"],
+    ]);
+  // Dos sentencias con la misma clave se pisarían sin avisar.
+  const keys = entries.map(([key]) => key);
+  assert.equal(new Set(keys).size, keys.length, `${functionName}: ${keys}`);
+  return Object.fromEntries(entries);
 };
 
 test("cada Lambda sólo tiene los permisos que usa", () => {
@@ -522,6 +533,8 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "GetOrganizationSummaryFunction",
     "GetBookingClinicFunction",
     "GetDoctorSlotsFunction",
+    "GetBookingStatusFunction",
+    "RecordMissedBookingFunction",
     "SaveScheduleFunction",
     "GetScheduleFunction",
     "CompleteOnboardingFunction",
@@ -613,6 +626,8 @@ test("el stack tiene un solo user pool, con el cliente de platform, y la confirm
 
 const PUBLIC_ROUTES = [
   "POST /api/booking/appointments",
+  "POST /api/booking/clinics/{clinicId}/missed-bookings",
+  "GET /api/booking/clinics/{clinicId}/status",
   "GET /api/booking/clinics/{clinicId}",
   "GET /api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
   "GET /health",
@@ -743,7 +758,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
     ),
   );
 
-  assert.equal(methods.length, 3);
+  assert.equal(methods.length, 5);
   for (const { Properties } of methods) {
     assert.equal(Properties.AuthorizationType, "NONE");
     assert.equal(Properties.ApiKeyRequired, true);
@@ -755,7 +770,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
     // Del índice, sólo las particiones de las sedes.
     assert.deepEqual(accessByAction(template, functionName), {
       "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
-      "dynamodb:Query": ["CLINIC#*"],
+      "dynamodb:Query (índice)": ["CLINIC#*"],
     });
     const policy = policyFor(template, functionName);
     assert.ok(policy.includes("/index/GSI1"));
@@ -783,8 +798,10 @@ test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de 
       "PATIENT_DOCUMENT#*",
       "SLOT#*",
       "APPOINTMENT#*",
+      "MISSED_BOOKINGS#*",
     ],
-    "dynamodb:Query": ["CLINIC#*"],
+    "dynamodb:Query": ["MISSED_BOOKINGS#*"],
+    "dynamodb:Query (índice)": ["CLINIC#*"],
     "dynamodb:UpdateItem": ["BOOKINGS#*"],
   });
   const policy = policyFor(template, "ReserveAppointmentFunction");
@@ -800,4 +817,22 @@ test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de 
     "BackendTest-appointment-confirmed",
   );
   assert.equal(Variables.ROUTE_POLICY, undefined);
+});
+
+test("el estado del link sólo lee la sede, el plan y las reservas del mes, y la reserva perdida además los médicos y sus propias reservas perdidas", () => {
+  const template = synthesizeBackend();
+
+  assert.deepEqual(accessByAction(template, "GetBookingStatusFunction"), {
+    "dynamodb:GetItem": ["CLINIC#*", "ACCOUNT#*", "BOOKINGS#*"],
+  });
+  assert.deepEqual(accessByAction(template, "RecordMissedBookingFunction"), {
+    "dynamodb:GetItem": ["CLINIC#*", "USER#*", "ACCOUNT#*", "BOOKINGS#*"],
+    "dynamodb:PutItem": ["MISSED_BOOKINGS#*"],
+    "dynamodb:Query": ["MISSED_BOOKINGS#*"],
+    "dynamodb:Query (índice)": ["CLINIC#*"],
+  });
+  assert.equal(
+    policyFor(template, "GetBookingStatusFunction").includes("/index/"),
+    false,
+  );
 });
