@@ -37,6 +37,8 @@ const slotsFlow = ({ bookable = true } = {}) => {
       id: clinicId,
       name: "Sede",
       address: "Av. Larco 123",
+      accountId: "01M6MSQWFCK15Q3X04AQEQ0SA1",
+      organizationId: "01M6MSQWFCK15Q3X04AQEQ0SB1",
     });
     directory.doctorMemberships.set(clinicId, [
       { userId: ANA, specialties: bookable ? ["Pediatría"] : [] },

@@ -6,6 +6,7 @@ export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 // Como el api de Railway: el número va en la clave del documento.
 const MAX_DOCUMENT_NUMBER_LENGTH = 20;
+const INVALID_DOCUMENT_NUMBER = "El número de documento no es válido";
 
 /**
  * El número de documento como identifica a la ficha: sin espacios, puntos ni
@@ -13,10 +14,10 @@ const MAX_DOCUMENT_NUMBER_LENGTH = 20;
  * «12345678» son la misma ficha.
  */
 export const documentNumberSchema = z
-  .string()
+  .string({ error: INVALID_DOCUMENT_NUMBER })
   .overwrite((text) => text.replace(/[\s.-]/g, "").toUpperCase())
-  .min(1)
-  .max(MAX_DOCUMENT_NUMBER_LENGTH)
+  .min(1, { error: INVALID_DOCUMENT_NUMBER })
+  .max(MAX_DOCUMENT_NUMBER_LENGTH, { error: INVALID_DOCUMENT_NUMBER })
   .brand<"DocumentNumber">();
 export type DocumentNumber = z.output<typeof documentNumberSchema>;
 

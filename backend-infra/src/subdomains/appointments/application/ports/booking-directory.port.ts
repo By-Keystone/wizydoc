@@ -10,6 +10,9 @@ export interface BookingClinic {
   id: ULID;
   name: string;
   address: string;
+  /** Para reservar: nunca se muestran en el portal. */
+  accountId: ULID;
+  organizationId: ULID;
 }
 
 export interface ClinicDoctorMembership {

@@ -37,6 +37,7 @@ const ORGANIZATION_INDEX = "GSI1";
 
 type TableAccess = Partial<
   Record<
+    | "dynamodb:ConditionCheckItem"
     | "dynamodb:GetItem"
     | "dynamodb:Query"
     | "dynamodb:PutItem"
@@ -50,6 +51,19 @@ type TableAccess = Partial<
 // por su clave, y del índice sólo las particiones de las sedes.
 const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
+};
+// Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
+// documento y los ítems de la transacción de la spec 1.
+const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["CLINIC#*", "USER#*", "ACCOUNT#*", "PATIENT_DOCUMENT#*"],
+  "dynamodb:PutItem": [
+    "PATIENT#*",
+    "PATIENT_DOCUMENT#*",
+    "SLOT#*",
+    "APPOINTMENT#*",
+  ],
+  "dynamodb:UpdateItem": ["BOOKINGS#*"],
+  "dynamodb:ConditionCheckItem": ["PATIENT_DOCUMENT#*"],
 };
 const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
@@ -377,6 +391,39 @@ export class BackendStack extends Stack {
         "CLINIC#*",
       ]);
     }
+
+    const reserveAppointmentFunction = this.subdomainFunction(
+      "appointments",
+      "ReserveAppointmentFunction",
+      "reserve-appointment",
+      "Books an appointment from the booking portal and emails the patient.",
+      {
+        TABLE_NAME: database.table.tableName,
+        EMAIL_FROM: props.emailFrom,
+        APPOINTMENT_CONFIRMED_TEMPLATE:
+          emailTemplates.appointmentConfirmed.name,
+      },
+    );
+    apiGateway.api.root
+      .resourceForPath("api/booking/appointments")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(reserveAppointmentFunction),
+      );
+    grantTableAccess(
+      reserveAppointmentFunction,
+      database.table,
+      RESERVE_APPOINTMENT_ACCESS,
+    );
+    grantIndexQuery(
+      reserveAppointmentFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+      ["CLINIC#*"],
+    );
+    reserveAppointmentFunction.addToRolePolicy(
+      sendEmailWithTemplates([emailTemplates.appointmentConfirmed]),
+    );
 
     const meFunction = this.subdomainFunction(
       "users",

@@ -8,12 +8,11 @@ import {
 } from "../../../clinic-time";
 import { SLOT_DURATION_MINUTES } from "../domain/appointment.entity";
 import type { IAppointments } from "../domain/repository/appointment.repository";
-import { freeSlotsOf } from "../domain/slots";
+import { freeSlotsOf, MAX_DAYS_AHEAD } from "../domain/slots";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
 
 const MAX_RANGE_DAYS = 31;
 const MAX_DAYS_IN_THE_PAST = 7;
-const MAX_DAYS_AHEAD = 366;
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
 const daysInclusive = (from: string, to: string): number =>
