@@ -27,8 +27,8 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 - `bin/`: la app de CDK. `infra/`: sus constructs.
 - `src/`: el código de las Lambdas.
   - `src/subdomains/<subdominio>/`: cada subdominio del negocio (`users`,
-    `accounts`, `organizations` y `doctors`), por capas. Las dependencias
-    apuntan hacia el dominio.
+    `accounts`, `organizations`, `doctors` y `appointments`), por capas.
+    Las dependencias apuntan hacia el dominio.
     - `domain/`: entidades con su fábrica, value objects (esquemas de Zod con
       marca) y contratos de repositorio. Sin AWS.
     - `application/`: casos de uso (`<acción>.usecase.ts`, con su esquema de
@@ -42,6 +42,8 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
       (ver «Rutas privadas»).
     - `idempotency/`: la clave y el ítem que evitan crear dos veces lo mismo.
     - `http/`, `dynamodb/`, `env.ts`, `errors.ts` y `trimmed-text.ts`.
+    - `clinic-time.ts`: la hora de pared de la sede y el mes de Lima. Nunca
+      la zona del servidor.
 - **Un subdominio importa su propio código y la raíz de `src/`, nunca otro
   subdominio, y la raíz no importa ningún subdominio.** Cada ítem de la tabla
   tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
@@ -76,6 +78,10 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   entrada, que vence a las 24 horas. El mismo pedido dentro de ese plazo no
   crea nada: si el primero ya terminó, responde lo mismo que entonces; si
   todavía está en curso, 409.
+- **Reservar una cita es la excepción:** no lleva registro del pedido, porque
+  el horario tomado ya impide repetirla
+  (`docs/spec/appointments-model/plan.md`). Un doble envío recibe «horario
+  tomado».
 
 ## Cognito
 

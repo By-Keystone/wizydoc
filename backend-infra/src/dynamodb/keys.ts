@@ -95,6 +95,61 @@ export type ScheduleGsi1Sk = `SCHEDULE#${string}`;
 export const scheduleGsi1Sk = (userId: string): ScheduleGsi1Sk =>
   `SCHEDULE#${userId}`;
 
+// La cita y la ficha del paciente: las escribe `appointments`
+// (docs/spec/appointments-model).
+
+export type AppointmentPk = `APPOINTMENT#${string}`;
+export const appointmentPk = (appointmentId: string): AppointmentPk =>
+  `APPOINTMENT#${appointmentId}`;
+
+/**
+ * GSI1 y GSI2 de una cita: bajo la sede (`CLINIC#<id>`) y bajo el paciente
+ * (`PATIENT#<id>`), ordenadas por su instante de inicio.
+ */
+export type AppointmentGsiSk = `APPOINTMENT#${string}#${string}`;
+export const appointmentGsiSk = (
+  scheduledAt: Date,
+  appointmentId: string,
+): AppointmentGsiSk =>
+  `APPOINTMENT#${scheduledAt.toISOString()}#${appointmentId}`;
+
+/**
+ * El horario de un médico en una sede, tomado por una cita: que exista impide
+ * otra cita del mismo médico a la misma hora en esa sede.
+ */
+export type TakenSlotPk = `SLOT#${string}#${string}#${string}T${string}`;
+export const takenSlotPk = (
+  clinicId: string,
+  doctorUserId: string,
+  wallDate: string,
+  wallTime: string,
+): TakenSlotPk => `SLOT#${clinicId}#${doctorUserId}#${wallDate}T${wallTime}`;
+
+/** Las reservas de una cuenta en un mes de Lima, para su tope. */
+export type AccountBookingsPk = `BOOKINGS#${string}#${string}`;
+export const accountBookingsPk = (
+  accountId: string,
+  bookingMonth: string,
+): AccountBookingsPk => `BOOKINGS#${accountId}#${bookingMonth}`;
+
+export type PatientPk = `PATIENT#${string}`;
+export const patientPk = (patientId: string): PatientPk =>
+  `PATIENT#${patientId}`;
+
+/**
+ * El documento de una ficha en su cuenta: que exista impide otra ficha con el
+ * mismo documento. Tiene su propia partición, como el nombre de una
+ * organización, para que IAM la pueda acotar.
+ */
+export type PatientDocumentPk =
+  `PATIENT_DOCUMENT#${string}#${string}#${string}`;
+export const patientDocumentPk = (
+  accountId: string,
+  documentType: string,
+  documentNumber: string,
+): PatientDocumentPk =>
+  `PATIENT_DOCUMENT#${accountId}#${documentType}#${documentNumber}`;
+
 // El pedido ya atendido: lo escribe `src/idempotency/` en la misma transacción
 // que lo que el pedido crea, y vence solo con `DeleteAfter`.
 
