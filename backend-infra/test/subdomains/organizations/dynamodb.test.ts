@@ -15,8 +15,10 @@ import {
 } from "../../../src/subdomains/organizations/domain/organization.entity";
 import {
   fromClinicToDynamo,
+  fromMembershipToDynamo,
   fromOrganizationToDynamo,
 } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.mappers";
+import { DynamoDBClinicSchedules } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/clinic-schedules";
 import { OrganizationDirectory } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-directory";
 import { OrganizationRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.repository";
 import { capturingClient, sequenceClient } from "../../fakes";
@@ -371,4 +373,116 @@ test("la lista lee las organizaciones y las sedes con las claves con que se escr
   assert.deepEqual(found?.clinics, [
     { id: clinic.id, name: clinic.name, address: clinic.address },
   ]);
+});
+
+test("las sedes de una organización salen del índice GSI1 por organización, sólo las de tipo sede y de todas las páginas", async () => {
+  const OTHER_CLINIC = "01M6MSQWFCK15Q3X04AQEQ0SC9";
+  const { client, inputs } = sequenceClient(
+    {
+      Items: [{ ItemType: "CLINIC", Id: clinic.id }],
+      LastEvaluatedKey: { GSI1PK: `ORG#${organization.id}` },
+    },
+    {
+      Items: [
+        { ItemType: "OTHER", Id: "x" },
+        { ItemType: "CLINIC", Id: OTHER_CLINIC },
+      ],
+    },
+  );
+
+  const clinicIds = await new OrganizationDirectory(
+    client,
+    "MainTable",
+  ).findClinicIds(organization.id);
+
+  assert.deepEqual(clinicIds, [clinic.id, OTHER_CLINIC]);
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(first.IndexName, "GSI1");
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":organization": `ORG#${organization.id}`,
+    ":clinic": "CLINIC#",
+  });
+  assert.deepEqual(second.ExclusiveStartKey, {
+    GSI1PK: `ORG#${organization.id}`,
+  });
+});
+
+test("quienes atienden en una sede son sus memberships directas DOCTOR, del índice GSI1 por sede y de todas las páginas", async () => {
+  const doctorItem = fromMembershipToDynamo(
+    ownerOrganization.memberships.find(({ role }) => role === "DOCTOR") ??
+      assert.fail("el onboarding crea la membership DOCTOR"),
+  );
+  assert.equal(doctorItem.GSI1PK, `CLINIC#${clinic.id}`);
+  const { client, inputs } = sequenceClient(
+    {
+      Items: [doctorItem],
+      LastEvaluatedKey: { GSI1PK: `CLINIC#${clinic.id}` },
+    },
+    {
+      Items: [
+        { ...doctorItem, UserId: "01M6MSQWFCK15Q3X04AQEQ0SU1", Role: "USER" },
+        { ...doctorItem, UserId: "01M6MSQWFCK15Q3X04AQEQ0SU5", Role: "ADMIN" },
+        {
+          ...doctorItem,
+          UserId: "01M6MSQWFCK15Q3X04AQEQ0SU2",
+          ItemType: "OTHER",
+        },
+      ],
+    },
+  );
+
+  const doctorIds = await new OrganizationDirectory(
+    client,
+    "MainTable",
+  ).findDirectDoctorIds(clinic.id);
+
+  assert.deepEqual(doctorIds, [OWNER_ID]);
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(first.IndexName, "GSI1");
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":clinic": `CLINIC#${clinic.id}`,
+    ":member": "MEMBER#",
+  });
+  // El rol que se hereda de la organización vive bajo `ORG#<id>`: la consulta
+  // por la sede nunca lo trae.
+  const organizationMembership = fromMembershipToDynamo(
+    ownerOrganization.memberships.find(({ role }) => role === "ADMIN") ??
+      assert.fail("el onboarding crea la membership ADMIN"),
+  );
+  assert.notEqual(
+    organizationMembership.GSI1PK,
+    first.ExpressionAttributeValues?.[":clinic"],
+  );
+  assert.ok(second.ExclusiveStartKey);
+});
+
+test("quienes tienen horario en una sede salen del índice GSI1 por sede, sólo los horarios y de todas las páginas", async () => {
+  const ANA = "01M6MSQWFCK15Q3X04AQEQ0SU3";
+  const BRUNO = "01M6MSQWFCK15Q3X04AQEQ0SU4";
+  const { client, inputs } = sequenceClient(
+    {
+      Items: [{ ItemType: "SCHEDULE", UserId: ANA }],
+      LastEvaluatedKey: { GSI1PK: `CLINIC#${clinic.id}` },
+    },
+    {
+      Items: [
+        { ItemType: "OTHER", UserId: "x" },
+        { ItemType: "SCHEDULE", UserId: BRUNO },
+      ],
+    },
+  );
+
+  const userIds = await new DynamoDBClinicSchedules(
+    client,
+    "MainTable",
+  ).findScheduledUserIds(clinic.id);
+
+  assert.deepEqual(userIds, [ANA, BRUNO]);
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(first.IndexName, "GSI1");
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":clinic": `CLINIC#${clinic.id}`,
+    ":schedule": "SCHEDULE#",
+  });
+  assert.ok(second.ExclusiveStartKey);
 });

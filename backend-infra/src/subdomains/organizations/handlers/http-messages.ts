@@ -12,3 +12,5 @@ export const ACCOUNT_ORGANIZATION_FAILED =
   "No pudimos crear la organización. Intenta de nuevo.";
 export const MEMBERSHIPS_FAILED =
   "No pudimos cargar tus consultorios. Intenta de nuevo.";
+export const ORGANIZATION_SUMMARY_FAILED =
+  "No pudimos cargar el resumen de tu organización. Intenta de nuevo.";

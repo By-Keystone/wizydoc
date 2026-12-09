@@ -31,7 +31,8 @@ const FUNCTION_TIMEOUT = Duration.seconds(15);
 const FUNCTION_MEMORY_MB = 512;
 const USER_EMAIL_INDEX = "GSI1";
 const USER_COGNITO_SUB_INDEX = "GSI2";
-// También agrupa las sedes de cada organización (`ORG#<id>`).
+// También agrupa las sedes de cada organización (`ORG#<id>`) y los miembros y
+// los horarios de cada sede (`CLINIC#<id>`).
 const ORGANIZATION_INDEX = "GSI1";
 
 type TableAccess = Partial<
@@ -474,6 +475,29 @@ export class BackendStack extends Stack {
     );
     grantIndexQuery(
       listMembershipsFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+    );
+
+    // Sólo el administrador de la organización; las sedes, sus médicos y sus
+    // horarios salen del índice, sin tocar la tabla base.
+    const getOrganizationSummaryFunction = this.subdomainFunction(
+      "organizations",
+      "GetOrganizationSummaryFunction",
+      "get-organization-summary",
+      "Counts the clinics and the doctors of an organization.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/organizations/{resourceId}/summary",
+      "GET",
+      getOrganizationSummaryFunction,
+      { member: true, resourceType: "ORGANIZATION", roles: ["ADMIN"] },
+    );
+    grantIndexQuery(
+      getOrganizationSummaryFunction,
       database.table,
       ORGANIZATION_INDEX,
     );

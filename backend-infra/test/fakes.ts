@@ -3,6 +3,7 @@ import { App } from "aws-cdk-lib";
 import { Template } from "aws-cdk-lib/assertions";
 import { BackendStack } from "../infra/backend-stack";
 import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
+import type { IClinicSchedules } from "../src/subdomains/organizations/application/ports/clinic-schedules.port";
 import type { IAccountOwners } from "../src/subdomains/accounts/application/ports/account-owners.port";
 import type { ISubscriptions } from "../src/subdomains/accounts/domain/repository/subscription.repository";
 import type {
@@ -730,6 +731,21 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
     return this.accountsWithOrganizations.has(accountId);
   }
 
+  // Quienes tienen membership directa `DOCTOR`, por sede.
+  readonly directDoctors = new Map<string, string[]>();
+
+  async findClinicIds(organizationId: string): Promise<string[]> {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+    return (this.organizations.get(organizationId)?.clinics ?? []).map(
+      ({ id }) => id,
+    );
+  }
+
+  async findDirectDoctorIds(clinicId: string): Promise<string[]> {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+    return this.directDoctors.get(clinicId) ?? [];
+  }
+
   async findWithClinics(
     organizationIds: string[],
   ): Promise<OrganizationWithClinics[]> {
@@ -743,6 +759,15 @@ export class InMemoryOrganizationDirectory implements IOrganizationDirectory {
       );
       return [{ ...organization, clinics }];
     });
+  }
+}
+
+export class InMemoryClinicSchedules implements IClinicSchedules {
+  // Quienes tienen horario, por sede.
+  readonly scheduled = new Map<string, string[]>();
+
+  async findScheduledUserIds(clinicId: string): Promise<string[]> {
+    return this.scheduled.get(clinicId) ?? [];
   }
 }
 
