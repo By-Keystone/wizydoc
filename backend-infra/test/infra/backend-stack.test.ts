@@ -117,7 +117,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, las memberships y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -142,6 +142,7 @@ test("las rutas GET son /health, /api/me, /api/organizations, las memberships y 
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/me",
       "/api/organizations",
+      "/api/organizations/{resourceId}/summary",
       "/api/users/me/memberships",
       "/health",
     ],
@@ -245,6 +246,15 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
   });
   assert.ok(
     policyFor(template, "ListMembershipsFunction").includes("/index/GSI1"),
+  );
+  // El resumen sólo lee la sesión y el índice: nada de la tabla base.
+  assert.deepEqual(accessByAction(template, "GetOrganizationSummaryFunction"), {
+    "dynamodb:Query": ["USER#*"],
+  });
+  assert.ok(
+    policyFor(template, "GetOrganizationSummaryFunction").includes(
+      "/index/GSI1",
+    ),
   );
   assert.deepEqual(accessByAction(template, "SetSubscriptionFunction"), {
     "dynamodb:Query": ["USER#*"],
@@ -501,6 +511,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "SetSubscriptionFunction",
     "CreateOrganizationFunction",
     "ListOrganizationsFunction",
+    "GetOrganizationSummaryFunction",
     "SaveScheduleFunction",
     "GetScheduleFunction",
     "CompleteOnboardingFunction",

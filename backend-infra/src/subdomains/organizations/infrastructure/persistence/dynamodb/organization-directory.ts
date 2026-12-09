@@ -7,9 +7,11 @@ import type { ULID } from "ulid";
 import {
   accountPk,
   clinicPk,
+  memberGsi1Sk,
   NO_SORT_KEY,
   organizationPk,
 } from "../../../../../dynamodb/keys";
+import { queryAllPages } from "../../../../../dynamodb/query-all-pages";
 import type {
   ClinicInOrganization,
   ClinicSummary,
@@ -20,17 +22,21 @@ import type {
 import {
   CLINIC_ITEM_TYPE,
   type ClinicDynamoDBSchema,
+  MEMBERSHIP_ITEM_TYPE,
+  type MembershipDynamoDBSchema,
   ORGANIZATION_ITEM_TYPE,
   type OrganizationDynamoDBSchema,
 } from "./organization.schema";
 
 /**
- * GSI1 agrupa bajo `ORG#<id>` las sedes de la organización y sus miembros, y
- * bajo `ACCOUNT#<id>` las organizaciones de la cuenta.
+ * GSI1 agrupa bajo `ORG#<id>` las sedes de la organización y sus miembros,
+ * bajo `CLINIC#<id>` los miembros de la sede, y bajo `ACCOUNT#<id>` las
+ * organizaciones de la cuenta.
  */
 const ORGANIZATION_INDEX = "GSI1";
 const CLINIC_KEY_PREFIX = clinicPk("");
 const ORGANIZATION_KEY_PREFIX = organizationPk("");
+const MEMBER_KEY_PREFIX = memberGsi1Sk("");
 
 export class OrganizationDirectory implements IOrganizationDirectory {
   constructor(
@@ -99,6 +105,62 @@ export class OrganizationDirectory implements IOrganizationDirectory {
       }),
     );
     return Items.length > 0;
+  }
+
+  async findClinicIds(organizationId: ULID): Promise<ULID[]> {
+    const items = await queryAllPages<
+      Pick<ClinicDynamoDBSchema, "ItemType" | "Id">
+    >(this.client, {
+      TableName: this.tableName,
+      IndexName: ORGANIZATION_INDEX,
+      KeyConditionExpression:
+        "#GSI1PK = :organization AND begins_with(#GSI1SK, :clinic)",
+      ProjectionExpression: "#ItemType, #Id",
+      ExpressionAttributeNames: {
+        "#GSI1PK": "GSI1PK",
+        "#GSI1SK": "GSI1SK",
+        "#ItemType": "ItemType",
+        "#Id": "Id",
+      },
+      ExpressionAttributeValues: {
+        ":organization": organizationPk(organizationId),
+        ":clinic": CLINIC_KEY_PREFIX,
+      },
+    });
+    return items
+      .filter(({ ItemType }) => ItemType === CLINIC_ITEM_TYPE)
+      .map(({ Id }) => Id);
+  }
+
+  async findDirectDoctorIds(clinicId: ULID): Promise<ULID[]> {
+    // Bajo `CLINIC#<id>` sólo están las memberships directas de la sede: el
+    // rol heredado de la organización vive bajo `ORG#<id>`.
+    const items = await queryAllPages<
+      Pick<MembershipDynamoDBSchema, "ItemType" | "UserId" | "Role">
+    >(this.client, {
+      TableName: this.tableName,
+      IndexName: ORGANIZATION_INDEX,
+      KeyConditionExpression:
+        "#GSI1PK = :clinic AND begins_with(#GSI1SK, :member)",
+      ProjectionExpression: "#ItemType, #UserId, #Role",
+      ExpressionAttributeNames: {
+        "#GSI1PK": "GSI1PK",
+        "#GSI1SK": "GSI1SK",
+        "#ItemType": "ItemType",
+        "#UserId": "UserId",
+        "#Role": "Role",
+      },
+      ExpressionAttributeValues: {
+        ":clinic": clinicPk(clinicId),
+        ":member": MEMBER_KEY_PREFIX,
+      },
+    });
+    return items
+      .filter(
+        ({ ItemType, Role }) =>
+          ItemType === MEMBERSHIP_ITEM_TYPE && Role === "DOCTOR",
+      )
+      .map(({ UserId }) => UserId);
   }
 
   private async getItem<Item>(pk: string): Promise<Item | undefined> {

@@ -31,4 +31,8 @@ export interface IOrganizationDirectory {
   findOrganizationNames(organizationIds: ULID[]): Promise<OrganizationName[]>;
   // Si la cuenta ya tiene alguna organización.
   hasOrganizations(accountId: ULID): Promise<boolean>;
+  // Los ids de las sedes de la organización.
+  findClinicIds(organizationId: ULID): Promise<ULID[]>;
+  // Quienes atienden en la sede: membership directa `DOCTOR`.
+  findDirectDoctorIds(clinicId: ULID): Promise<ULID[]>;
 }
