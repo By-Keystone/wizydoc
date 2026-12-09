@@ -4,7 +4,18 @@ import { Template } from "aws-cdk-lib/assertions";
 import { BackendStack } from "../infra/backend-stack";
 import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
 import type { IClinicSchedules } from "../src/subdomains/organizations/application/ports/clinic-schedules.port";
-import type { Appointment } from "../src/subdomains/appointments/domain/appointment.entity";
+import type {
+  BookingClinic,
+  ClinicDoctorMembership,
+  DoctorName,
+  IBookingDirectory,
+} from "../src/subdomains/appointments/application/ports/booking-directory.port";
+import type { ScheduleBlock } from "../src/subdomains/appointments/domain/slots";
+import type { WallTime } from "../src/clinic-time";
+import {
+  type Appointment,
+  BLOCKING_STATUSES,
+} from "../src/subdomains/appointments/domain/appointment.entity";
 import type {
   Patient,
   PatientDocument,
@@ -820,6 +831,24 @@ export class InMemoryAppointments implements IAppointments {
     return this.documents.get(this.documentKey(accountId, document));
   }
 
+  async findBlockingWallTimes(
+    clinicId: string,
+    doctorUserId: string,
+    from: Date,
+    to: Date,
+  ): Promise<WallTime[]> {
+    return this.appointments
+      .filter(
+        (appointment) =>
+          appointment.clinicId === clinicId &&
+          appointment.doctorUserId === doctorUserId &&
+          BLOCKING_STATUSES.includes(appointment.status) &&
+          appointment.scheduledAt >= from &&
+          appointment.scheduledAt < to,
+      )
+      .map(({ wall }) => wall);
+  }
+
   async book({
     appointment,
     document,
@@ -848,5 +877,53 @@ export class InMemoryAppointments implements IAppointments {
     this.bookingsByMonth.set(monthKey, booked + 1);
     this.appointments.push(appointment);
     return "booked";
+  }
+}
+
+export class InMemoryBookingDirectory implements IBookingDirectory {
+  readonly clinics = new Map<string, BookingClinic>();
+  // Por sede: las memberships directas `DOCTOR`.
+  readonly doctorMemberships = new Map<string, ClinicDoctorMembership[]>();
+  // Por `<sede>#<usuario>`.
+  readonly schedules = new Map<string, ScheduleBlock[]>();
+  readonly names = new Map<string, DoctorName>();
+  failOnRead = false;
+
+  private check() {
+    if (this.failOnRead) throw new Error("DynamoDB no disponible");
+  }
+
+  async findClinic(clinicId: string) {
+    this.check();
+    return this.clinics.get(clinicId);
+  }
+
+  async findDoctorMemberships(clinicId: string) {
+    this.check();
+    return this.doctorMemberships.get(clinicId) ?? [];
+  }
+
+  async findDoctorMembership(clinicId: string, userId: string) {
+    this.check();
+    return this.doctorMemberships
+      .get(clinicId)
+      ?.find((membership) => membership.userId === userId);
+  }
+
+  async findScheduledUserIds(clinicId: string) {
+    this.check();
+    return [...this.schedules.keys()]
+      .filter((key) => key.startsWith(`${clinicId}#`))
+      .map((key) => key.slice(clinicId.length + 1));
+  }
+
+  async findSchedule(clinicId: string, userId: string) {
+    this.check();
+    return this.schedules.get(`${clinicId}#${userId}`);
+  }
+
+  async findDoctorName(userId: string) {
+    this.check();
+    return this.names.get(userId);
   }
 }

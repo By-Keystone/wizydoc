@@ -46,6 +46,11 @@ type TableAccess = Partial<
   >
 >;
 
+// El portal de reservas sólo lee: la sede, el horario y el nombre del médico
+// por su clave, y del índice sólo las particiones de las sedes.
+const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
+};
 const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
   "dynamodb:UpdateItem": ["EMAIL_SEND_ATTEMPTS#*"],
@@ -328,6 +333,51 @@ export class BackendStack extends Stack {
     authResource
       .addResource("sign-out")
       .addMethod("POST", new apigateway.LambdaIntegration(signOutFunction));
+    // El portal de reservas: rutas públicas, sólo con la clave de API
+    // (docs/spec/booking-portal-read).
+    const getBookingClinicFunction = this.subdomainFunction(
+      "appointments",
+      "GetBookingClinicFunction",
+      "get-booking-clinic",
+      "Returns a clinic and the doctors who take bookings there.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    const getDoctorSlotsFunction = this.subdomainFunction(
+      "appointments",
+      "GetDoctorSlotsFunction",
+      "get-doctor-slots",
+      "Returns the free slots of a doctor in a clinic, day by day.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    const bookingClinicResource = apiGateway.api.root.resourceForPath(
+      "api/booking/clinics/{clinicId}",
+    );
+    bookingClinicResource.addMethod(
+      "GET",
+      new apigateway.LambdaIntegration(getBookingClinicFunction),
+    );
+    bookingClinicResource
+      .resourceForPath("doctors/{doctorUserId}/slots")
+      .addMethod(
+        "GET",
+        new apigateway.LambdaIntegration(getDoctorSlotsFunction),
+      );
+    for (const bookingFunction of [
+      getBookingClinicFunction,
+      getDoctorSlotsFunction,
+    ]) {
+      grantTableAccess(
+        bookingFunction,
+        database.table,
+        BOOKING_PORTAL_READ_ACCESS,
+      );
+      // Son las Lambdas más expuestas: del índice, sólo las particiones de
+      // las sedes, nunca las fichas ni los usuarios.
+      grantIndexQuery(bookingFunction, database.table, ORGANIZATION_INDEX, [
+        "CLINIC#*",
+      ]);
+    }
+
     const meFunction = this.subdomainFunction(
       "users",
       "MeFunction",
@@ -631,14 +681,24 @@ const grantTableAccess = (
   }
 };
 
+// `partitions` acota la consulta a esas particiones del índice: GSI1 guarda
+// juntas cosas de muchos dueños (fichas, usuarios por correo, sedes).
 const grantIndexQuery = (
   routeFunction: NodejsFunction,
   table: ITableV2,
   indexName: string,
+  partitions?: string[],
 ) =>
   routeFunction.addToRolePolicy(
     new iam.PolicyStatement({
       actions: ["dynamodb:Query"],
       resources: [`${table.tableArn}/index/${indexName}`],
+      ...(partitions
+        ? {
+            conditions: {
+              "ForAllValues:StringLike": { "dynamodb:LeadingKeys": partitions },
+            },
+          }
+        : {}),
     }),
   );

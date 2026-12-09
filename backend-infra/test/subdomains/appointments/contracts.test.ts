@@ -1,0 +1,180 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type {
+  GetCommandInput,
+  QueryCommandInput,
+  UpdateCommandInput,
+} from "@aws-sdk/lib-dynamodb";
+import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
+import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
+import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
+import { createOwnerOrganization } from "../../../src/subdomains/organizations/domain/organization.entity";
+import {
+  fromClinicToDynamo,
+  fromMembershipToDynamo,
+} from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.mappers";
+import {
+  familyNameSchema,
+  givenNameSchema,
+} from "../../../src/subdomains/users/domain/value-objects/person-name.vo";
+import { phoneSchema } from "../../../src/subdomains/users/domain/value-objects/phone.vo";
+import { treatmentSchema } from "../../../src/subdomains/users/domain/value-objects/treatment.vo";
+import { UserProfileRepository } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user-profile.repository";
+import { fromDomainToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user.mappers";
+import { buildUser, capturingClient, sequenceClient } from "../../fakes";
+
+// `appointments` lee, para el portal, ítems que escriben `organizations`,
+// `doctors` y `users`, con su propio esquema. Ninguno importa al otro: estas
+// pruebas son las que comprueban que lo escrito es lo leído.
+
+const user = buildUser();
+const { clinic, memberships } = createOwnerOrganization({
+  ownerUserId: user.id,
+  accountId: user.accountId,
+  name: "Consultorio Ana",
+  address: "Av. Arequipa 123",
+  specialty: "Pediatría",
+});
+const scheduleItem = fromScheduleToDynamo({
+  userId: user.id,
+  clinicId: clinic.id,
+  accountId: user.accountId,
+  weeklySchedule: weeklyScheduleSchema.parse([
+    { dayOfWeek: 1, startTime: "09:00", endTime: "13:00" },
+  ]),
+  updatedAt: new Date("2026-12-09T15:00:00.000Z"),
+});
+
+const directoryWith = (response: object) => {
+  const { client, inputs } = capturingClient({ response });
+  return {
+    directory: new DynamoDBBookingDirectory(client, "MainTable"),
+    inputs,
+  };
+};
+
+test("appointments lee la sede que escribe organizations", async () => {
+  const item = fromClinicToDynamo(clinic);
+  const { directory, inputs } = directoryWith({ Item: item });
+
+  const found = await directory.findClinic(clinic.id);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: item.PK, SK: item.SK });
+  assert.deepEqual(found, {
+    id: clinic.id,
+    name: "Consultorio Ana",
+    address: "Av. Arequipa 123",
+  });
+});
+
+test("appointments lee, en el índice de la sede, la membership DOCTOR que escribe organizations, con sus especialidades", async () => {
+  const items = memberships.map(fromMembershipToDynamo);
+  const doctorItem = items.find(({ Role }) => Role === "DOCTOR");
+  assert.ok(doctorItem);
+  const { client, inputs } = sequenceClient({ Items: items });
+
+  const found = await new DynamoDBBookingDirectory(
+    client,
+    "MainTable",
+  ).findDoctorMemberships(clinic.id);
+
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(query.IndexName, "GSI1");
+  const values = query.ExpressionAttributeValues ?? {};
+  assert.equal(doctorItem.GSI1PK, values[":clinic"]);
+  assert.ok(doctorItem.GSI1SK.startsWith(String(values[":prefix"])));
+  assert.deepEqual(found, [{ userId: user.id, specialties: ["Pediatría"] }]);
+});
+
+test("appointments lee, en el índice de la sede y por su clave, el horario que escribe doctors", async () => {
+  const { client, inputs } = sequenceClient({ Items: [scheduleItem] });
+  const scheduled = await new DynamoDBBookingDirectory(
+    client,
+    "MainTable",
+  ).findScheduledUserIds(clinic.id);
+  const [query] = inputs as QueryCommandInput[];
+  const values = query.ExpressionAttributeValues ?? {};
+  assert.equal(query.IndexName, "GSI1");
+  assert.equal(scheduleItem.GSI1PK, values[":clinic"]);
+  assert.ok(scheduleItem.GSI1SK.startsWith(String(values[":prefix"])));
+  assert.deepEqual(scheduled, [user.id]);
+
+  const { directory, inputs: gets } = directoryWith({ Item: scheduleItem });
+  const schedule = await directory.findSchedule(clinic.id, user.id);
+  const [get] = gets as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: scheduleItem.PK, SK: scheduleItem.SK });
+  assert.deepEqual(schedule, [
+    { dayOfWeek: 1, startTime: "09:00", endTime: "13:00" },
+  ]);
+});
+
+// El nombre no lo escribe el registro, sino «Tus datos» con un `UpdateItem`:
+// se aplica ese `SET` sobre el ítem que crea el registro.
+const withSet = (item: object, update: UpdateCommandInput) => {
+  // Si «Tus datos» deja de ser un `SET` simple, esta imitación ya no sirve.
+  assert.match(
+    update.UpdateExpression ?? "",
+    /^SET #\w+ = :\w+(, #\w+ = :\w+)*$/,
+  );
+  const names = update.ExpressionAttributeNames ?? {};
+  const values = update.ExpressionAttributeValues ?? {};
+  const assignments = (update.UpdateExpression ?? "")
+    .replace(/^SET /, "")
+    .split(",")
+    .map((assignment) => assignment.split("=").map((part) => part.trim()));
+  return {
+    ...item,
+    ...Object.fromEntries(
+      assignments.map(([name, value]) => [names[name], values[value]]),
+    ),
+  };
+};
+
+const savedUserItem = async (treatment: "DR" | "DRA" | null) => {
+  const saved = sequenceClient({});
+  await new UserProfileRepository(saved.client, "MainTable").savePersonalData(
+    user.id,
+    {
+      givenName: givenNameSchema.parse("Ana"),
+      familyName: familyNameSchema.parse("Pérez"),
+      phone: phoneSchema.parse("+51987654321"),
+      treatment: treatmentSchema.nullable().parse(treatment),
+    },
+  );
+  const [update] = saved.inputs as UpdateCommandInput[];
+  const item = withSet(fromDomainToDynamo(user), update);
+  assert.deepEqual(update.Key, { PK: item.PK, SK: item.SK });
+  return item;
+};
+
+test("appointments lee el nombre y el tratamiento del médico que escribe users", async () => {
+  for (const treatment of ["DRA", null] as const) {
+    const item = await savedUserItem(treatment);
+    const { directory, inputs } = directoryWith({ Item: item });
+
+    const name = await directory.findDoctorName(user.id);
+
+    const [get] = inputs as GetCommandInput[];
+    assert.deepEqual(get.Key, { PK: item.PK, SK: item.SK });
+    assert.deepEqual(name, {
+      givenName: "Ana",
+      familyName: "Pérez",
+      treatment,
+    });
+  }
+});
+
+test("appointments lee por su clave la membership DOCTOR que escribe organizations", async () => {
+  const doctorItem = memberships
+    .map(fromMembershipToDynamo)
+    .find(({ Role }) => Role === "DOCTOR");
+  assert.ok(doctorItem);
+  const { directory, inputs } = directoryWith({ Item: doctorItem });
+
+  const found = await directory.findDoctorMembership(clinic.id, user.id);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: doctorItem.PK, SK: doctorItem.SK });
+  assert.deepEqual(found, { userId: user.id, specialties: ["Pediatría"] });
+});

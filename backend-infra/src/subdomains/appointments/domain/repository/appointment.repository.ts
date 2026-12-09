@@ -1,4 +1,5 @@
 import type { ULID } from "ulid";
+import type { WallTime } from "../../../../clinic-time";
 import type { Appointment } from "../appointment.entity";
 import type { Patient, PatientDocument } from "../patient.entity";
 
@@ -27,6 +28,16 @@ export interface IAppointments {
     accountId: ULID,
     document: PatientDocument,
   ): Promise<ULID | undefined>;
+  /**
+   * La hora de pared de las citas del médico en la sede que ocupan su
+   * horario, con inicio en `[from, to)`.
+   */
+  findBlockingWallTimes(
+    clinicId: ULID,
+    doctorUserId: ULID,
+    from: Date,
+    to: Date,
+  ): Promise<WallTime[]>;
   /** La ficha (si es nueva), la cita, el horario y el mes, en una transacción. */
   book(booking: Booking): Promise<BookingOutcome>;
 }

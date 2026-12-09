@@ -117,7 +117,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships y el horario del médico, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario del médico y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -139,6 +139,8 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       )
       .sort(),
     [
+      "/api/booking/clinics/{clinicId}",
+      "/api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/me",
       "/api/organizations",
@@ -512,6 +514,8 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "CreateOrganizationFunction",
     "ListOrganizationsFunction",
     "GetOrganizationSummaryFunction",
+    "GetBookingClinicFunction",
+    "GetDoctorSlotsFunction",
     "SaveScheduleFunction",
     "GetScheduleFunction",
     "CompleteOnboardingFunction",
@@ -602,6 +606,8 @@ test("el stack tiene un solo user pool, con el cliente de platform, y la confirm
 });
 
 const PUBLIC_ROUTES = [
+  "GET /api/booking/clinics/{clinicId}",
+  "GET /api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
   "GET /health",
   "POST /api/auth/sign-in",
   "POST /api/auth/sign-out",
@@ -716,6 +722,40 @@ test("toda Lambda del stack dice en su descripción qué hace", () => {
     assert.ok(
       description.length <= LAMBDA_DESCRIPTION_MAX_LENGTH,
       `la descripción de ${logicalId} pasa de ${LAMBDA_DESCRIPTION_MAX_LENGTH} caracteres`,
+    );
+  }
+});
+
+test("las rutas del portal de reservas son públicas, con clave de API, y sólo leen la sede, los usuarios y las particiones de sede del índice", () => {
+  const template = synthesizeBackend();
+  const methods = Object.values(
+    template.findResources("AWS::ApiGateway::Method"),
+  ).filter(({ Properties }) =>
+    resourcePath(template, Properties.ResourceId.Ref).startsWith(
+      "/api/booking/",
+    ),
+  );
+
+  assert.equal(methods.length, 2);
+  for (const { Properties } of methods) {
+    assert.equal(Properties.AuthorizationType, "NONE");
+    assert.equal(Properties.ApiKeyRequired, true);
+  }
+  for (const functionName of [
+    "GetBookingClinicFunction",
+    "GetDoctorSlotsFunction",
+  ]) {
+    // Del índice, sólo las particiones de las sedes.
+    assert.deepEqual(accessByAction(template, functionName), {
+      "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
+      "dynamodb:Query": ["CLINIC#*"],
+    });
+    const policy = policyFor(template, functionName);
+    assert.ok(policy.includes("/index/GSI1"));
+    assert.equal(
+      functionProperties(template, functionName).Environment.Variables
+        .ROUTE_POLICY,
+      undefined,
     );
   }
 });
