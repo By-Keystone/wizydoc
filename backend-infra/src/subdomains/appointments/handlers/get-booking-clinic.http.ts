@@ -29,8 +29,10 @@ export const handleGetBookingClinic = async (
     if (result.kind === "not-found") {
       return messageResponse(HTTP_STATUS.NOT_FOUND, CLINIC_NOT_FOUND);
     }
+    // Sólo lo que el paciente necesita: ni la cuenta ni la organización.
+    const { id, name, address } = result.clinic;
     return noStoreJsonResponse({
-      clinic: result.clinic,
+      clinic: { id, name, address },
       doctors: result.doctors,
     });
   } catch (error) {

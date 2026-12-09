@@ -11,6 +11,12 @@ import type {
   IBookingDirectory,
 } from "../src/subdomains/appointments/application/ports/booking-directory.port";
 import type { ScheduleBlock } from "../src/subdomains/appointments/domain/slots";
+import type { IAccountPlans } from "../src/subdomains/appointments/application/ports/account-plans.port";
+import type {
+  AppointmentConfirmation,
+  IAppointmentEmails,
+} from "../src/subdomains/appointments/application/ports/appointment-emails.port";
+import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
 import type { WallTime } from "../src/clinic-time";
 import {
   type Appointment,
@@ -925,5 +931,23 @@ export class InMemoryBookingDirectory implements IBookingDirectory {
   async findDoctorName(userId: string) {
     this.check();
     return this.names.get(userId);
+  }
+}
+
+export class InMemoryAccountPlans implements IAccountPlans {
+  readonly plans = new Map<string, AccountPlan>();
+
+  async findPlan(accountId: string) {
+    return this.plans.get(accountId);
+  }
+}
+
+export class InMemoryAppointmentEmails implements IAppointmentEmails {
+  readonly sent: AppointmentConfirmation[] = [];
+  failOnSend = false;
+
+  async sendConfirmation(confirmation: AppointmentConfirmation) {
+    if (this.failOnSend) throw new Error("SES no disponible");
+    this.sent.push(confirmation);
   }
 }

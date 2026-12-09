@@ -17,6 +17,9 @@ export interface SignUpEmailTemplate {
 export class SignUpEmailTemplates extends Construct {
   readonly accountExists: SignUpEmailTemplate;
   readonly signUpCode: SignUpEmailTemplate;
+  // El correo de la cita reservada (docs/spec/booking-reserve). Vive aquí
+  // para no repetir cómo se arma una plantilla de SES.
+  readonly appointmentConfirmed: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -28,6 +31,10 @@ export class SignUpEmailTemplates extends Construct {
     this.signUpCode = this.template(
       "sign-up-code",
       "Tu código para crear tu cuenta en WizyDoc",
+    );
+    this.appointmentConfirmed = this.template(
+      "appointment-confirmed",
+      "Tu cita en {{clinicName}} está reservada",
     );
   }
 

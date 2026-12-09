@@ -21,6 +21,8 @@ const portalFlow = () => {
     id: SEDE,
     name: "Sede Miraflores",
     address: "Av. Larco 123",
+    accountId: "01M6MSQWFCK15Q3X04AQEQ0SA1",
+    organizationId: "01M6MSQWFCK15Q3X04AQEQ0SB1",
   });
   directory.names.set(ANA, {
     givenName: "Ana",
@@ -144,6 +146,7 @@ test("la respuesta no incluye el correo ni el teléfono del médico", async () =
     "specialties",
   ]);
   assert.deepEqual(Object.keys(body).sort(), ["clinic", "doctors"]);
+  assert.deepEqual(Object.keys(body.clinic).sort(), ["address", "id", "name"]);
 });
 
 test("una sede que no existe responde 404", async () => {

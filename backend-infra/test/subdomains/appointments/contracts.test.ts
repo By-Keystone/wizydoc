@@ -5,6 +5,9 @@ import type {
   QueryCommandInput,
   UpdateCommandInput,
 } from "@aws-sdk/lib-dynamodb";
+import { createSubscription } from "../../../src/subdomains/accounts/domain/subscription.entity";
+import { fromSubscriptionToDynamo } from "../../../src/subdomains/accounts/infrastructure/persistence/dynamodb/subscription.mappers";
+import { DynamoDBAccountPlans } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/account-plans";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
 import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
@@ -65,6 +68,8 @@ test("appointments lee la sede que escribe organizations", async () => {
     id: clinic.id,
     name: "Consultorio Ana",
     address: "Av. Arequipa 123",
+    accountId: user.accountId,
+    organizationId: clinic.organizationId,
   });
 });
 
@@ -177,4 +182,19 @@ test("appointments lee por su clave la membership DOCTOR que escribe organizatio
   const [get] = inputs as GetCommandInput[];
   assert.deepEqual(get.Key, { PK: doctorItem.PK, SK: doctorItem.SK });
   assert.deepEqual(found, { userId: user.id, specialties: ["Pediatría"] });
+});
+
+test("appointments lee el plan de la suscripción que escribe accounts", async () => {
+  const item = fromSubscriptionToDynamo(
+    createSubscription({ accountId: user.accountId, plan: "CONSULTORIO" }),
+  );
+  const { client, inputs } = capturingClient({ response: { Item: item } });
+
+  const plan = await new DynamoDBAccountPlans(client, "MainTable").findPlan(
+    user.accountId,
+  );
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: item.PK, SK: item.SK });
+  assert.equal(plan, "CONSULTORIO");
 });

@@ -85,3 +85,17 @@ export const addDays = (date: string, days: number): string => {
 /** El día de la semana de una fecha, de 0 (domingo) a 6 (sábado). */
 export const dayOfWeekOf = (date: string): number =>
   new Date(`${date}T00:00:00Z`).getUTCDay();
+
+const longDateTimeFormat = new Intl.DateTimeFormat("es-PE", {
+  timeZone: CLINIC_TIME_ZONE,
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+/** Para el paciente: «martes, 15 de diciembre de 2026, 9:00 a. m.». */
+export const formatClinicDateTime = (instant: Date): string =>
+  longDateTimeFormat.format(instant);

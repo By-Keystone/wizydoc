@@ -1,0 +1,10 @@
+Hola, {{patientName}}:
+
+Tu cita está reservada.
+
+Médico: {{doctorName}}
+Especialidad: {{specialty}}
+Fecha y hora: {{scheduledAt}}
+Lugar: {{clinicName}}, {{clinicAddress}}
+
+Si no reservaste esta cita, ignora este correo.

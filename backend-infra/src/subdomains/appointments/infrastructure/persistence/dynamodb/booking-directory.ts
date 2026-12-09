@@ -33,6 +33,8 @@ interface ClinicItem {
   Id: ULID;
   Name: string;
   Address: string;
+  AccountId: ULID;
+  OrganizationId: ULID;
 }
 
 interface MembershipItem {
@@ -100,10 +102,16 @@ export class DynamoDBBookingDirectory implements IBookingDirectory {
   async findClinic(clinicId: ULID): Promise<BookingClinic | undefined> {
     const item = await this.getItem<ClinicItem>(
       { PK: clinicPk(clinicId), SK: NO_SORT_KEY },
-      ["ItemType", "Id", "Name", "Address"],
+      ["ItemType", "Id", "Name", "Address", "AccountId", "OrganizationId"],
     );
     return item?.ItemType === CLINIC_ITEM_TYPE
-      ? { id: item.Id, name: item.Name, address: item.Address }
+      ? {
+          id: item.Id,
+          name: item.Name,
+          address: item.Address,
+          accountId: item.AccountId,
+          organizationId: item.OrganizationId,
+        }
       : undefined;
   }
 

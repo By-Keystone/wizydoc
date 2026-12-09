@@ -2,6 +2,9 @@ import type { WallTime } from "../../../clinic-time";
 import { dayOfWeekOf } from "../../../clinic-time";
 import { SLOT_DURATION_MINUTES } from "./appointment.entity";
 
+/** El portal ofrece horarios hasta esta cantidad de días desde hoy. */
+export const MAX_DAYS_AHEAD = 366;
+
 export interface ScheduleBlock {
   dayOfWeek: number;
   startTime: string;

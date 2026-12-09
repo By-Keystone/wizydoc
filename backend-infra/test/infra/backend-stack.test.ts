@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía) y terminar el onboarding, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding y reservar desde el portal, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -88,6 +88,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/sign-up/code/verify",
     "/api/auth/sign-up/confirm",
     "/api/auth/token/refresh",
+    "/api/booking/appointments",
     "/api/organizations",
     "/api/users/me/onboarding/complete",
   ]);
@@ -98,6 +99,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/sign-up/code/verify": "VerifySignUpCodeFunction",
     "/api/auth/sign-up/confirm": "ConfirmSignUpFunction",
     "/api/auth/token/refresh": "RefreshSessionFunction",
+    "/api/booking/appointments": "ReserveAppointmentFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -474,7 +476,11 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
     Object.values(sesTemplates)
       .map((resource) => resource.Properties.Template.TemplateName)
       .sort(),
-    ["BackendTest-account-exists", "BackendTest-sign-up-code"],
+    [
+      "BackendTest-account-exists",
+      "BackendTest-appointment-confirmed",
+      "BackendTest-sign-up-code",
+    ],
   );
   const { Variables } = functionProperties(
     template,
@@ -606,6 +612,7 @@ test("el stack tiene un solo user pool, con el cliente de platform, y la confirm
 });
 
 const PUBLIC_ROUTES = [
+  "POST /api/booking/appointments",
   "GET /api/booking/clinics/{clinicId}",
   "GET /api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
   "GET /health",
@@ -736,7 +743,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
     ),
   );
 
-  assert.equal(methods.length, 2);
+  assert.equal(methods.length, 3);
   for (const { Properties } of methods) {
     assert.equal(Properties.AuthorizationType, "NONE");
     assert.equal(Properties.ApiKeyRequired, true);
@@ -758,4 +765,39 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
       undefined,
     );
   }
+});
+
+test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda su correo", () => {
+  const template = synthesizeBackend();
+
+  assert.deepEqual(accessByAction(template, "ReserveAppointmentFunction"), {
+    "dynamodb:ConditionCheckItem": ["PATIENT_DOCUMENT#*"],
+    "dynamodb:GetItem": [
+      "CLINIC#*",
+      "USER#*",
+      "ACCOUNT#*",
+      "PATIENT_DOCUMENT#*",
+    ],
+    "dynamodb:PutItem": [
+      "PATIENT#*",
+      "PATIENT_DOCUMENT#*",
+      "SLOT#*",
+      "APPOINTMENT#*",
+    ],
+    "dynamodb:Query": ["CLINIC#*"],
+    "dynamodb:UpdateItem": ["BOOKINGS#*"],
+  });
+  const policy = policyFor(template, "ReserveAppointmentFunction");
+  assert.ok(policy.includes("/index/GSI1"));
+  assert.ok(policy.includes(":template/BackendTest-appointment-confirmed"));
+  assert.equal(policy.includes(":template/BackendTest-sign-up-code"), false);
+  const { Variables } = functionProperties(
+    template,
+    "ReserveAppointmentFunction",
+  ).Environment;
+  assert.equal(
+    Variables.APPOINTMENT_CONFIRMED_TEMPLATE,
+    "BackendTest-appointment-confirmed",
+  );
+  assert.equal(Variables.ROUTE_POLICY, undefined);
 });

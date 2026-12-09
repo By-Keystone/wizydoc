@@ -4,3 +4,9 @@ export const BOOKING_CLINIC_FAILED =
   "No pudimos cargar este consultorio. Intenta de nuevo.";
 export const DOCTOR_SLOTS_FAILED =
   "No pudimos cargar los horarios. Intenta de nuevo.";
+export const APPOINTMENT_CREATED = "Cita creada con éxito";
+export const BOOKING_CLOSED =
+  "Este consultorio no está recibiendo reservas en línea por ahora";
+export const BOOKING_CLOSED_CODE = "BOOKING_CLOSED";
+export const RESERVE_APPOINTMENT_FAILED =
+  "No pudimos reservar tu cita. Intenta de nuevo.";
