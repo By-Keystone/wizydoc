@@ -4,6 +4,16 @@ import { Template } from "aws-cdk-lib/assertions";
 import { BackendStack } from "../infra/backend-stack";
 import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
 import type { IClinicSchedules } from "../src/subdomains/organizations/application/ports/clinic-schedules.port";
+import type { Appointment } from "../src/subdomains/appointments/domain/appointment.entity";
+import type {
+  Patient,
+  PatientDocument,
+} from "../src/subdomains/appointments/domain/patient.entity";
+import type {
+  Booking,
+  BookingOutcome,
+  IAppointments,
+} from "../src/subdomains/appointments/domain/repository/appointment.repository";
 import type { IAccountOwners } from "../src/subdomains/accounts/application/ports/account-owners.port";
 import type { ISubscriptions } from "../src/subdomains/accounts/domain/repository/subscription.repository";
 import type {
@@ -785,5 +795,58 @@ export class InMemorySchedules implements ISchedules {
     clinicId: string,
   ): Promise<WeeklyScheduleVO | undefined> {
     return this.schedules.get(`${userId}#${clinicId}`)?.weeklySchedule;
+  }
+}
+
+// Reproduce la transacción de reservar: el horario, el documento y el mes de
+// la cuenta, con sus condiciones.
+export class InMemoryAppointments implements IAppointments {
+  readonly appointments: Appointment[] = [];
+  readonly patients = new Map<string, Patient>();
+  readonly documents = new Map<string, string>();
+  readonly takenSlots = new Set<string>();
+  readonly bookingsByMonth = new Map<string, number>();
+  // Choques con otra reserva simultánea que quedan por devolver.
+  pendingConflicts = 0;
+
+  private documentKey(accountId: string, { type, number }: PatientDocument) {
+    return `${accountId}#${type}#${number}`;
+  }
+
+  async findPatientId(
+    accountId: string,
+    document: PatientDocument,
+  ): Promise<string | undefined> {
+    return this.documents.get(this.documentKey(accountId, document));
+  }
+
+  async book({
+    appointment,
+    document,
+    newPatient,
+    monthlyCap,
+  }: Booking): Promise<BookingOutcome> {
+    if (this.pendingConflicts > 0) {
+      this.pendingConflicts -= 1;
+      return "conflict";
+    }
+    const monthKey = `${appointment.accountId}#${appointment.bookingMonth}`;
+    const booked = this.bookingsByMonth.get(monthKey) ?? 0;
+    // Como la condición de DynamoDB, también con tope 0.
+    if (monthlyCap !== null && booked >= monthlyCap) return "cap-reached";
+    const slotKey = `${appointment.clinicId}#${appointment.doctorUserId}#${appointment.wall.date}T${appointment.wall.time}`;
+    if (this.takenSlots.has(slotKey)) return "slot-taken";
+
+    if (newPatient) {
+      this.patients.set(newPatient.id, newPatient);
+      this.documents.set(
+        this.documentKey(newPatient.accountId, document),
+        newPatient.id,
+      );
+    }
+    this.takenSlots.add(slotKey);
+    this.bookingsByMonth.set(monthKey, booked + 1);
+    this.appointments.push(appointment);
+    return "booked";
   }
 }

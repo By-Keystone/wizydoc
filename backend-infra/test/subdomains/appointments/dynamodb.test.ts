@@ -1,0 +1,243 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import type {
+  GetCommandInput,
+  TransactWriteCommandInput,
+} from "@aws-sdk/lib-dynamodb";
+import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
+import {
+  createPatient,
+  documentNumberSchema,
+} from "../../../src/subdomains/appointments/domain/patient.entity";
+import type { Booking } from "../../../src/subdomains/appointments/domain/repository/appointment.repository";
+import { AppointmentRepository } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.repository";
+import { capturingClient } from "../../fakes";
+
+const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
+const CLINIC = "01M6MSQWFCK15Q3X04AQEQ0SC1";
+const DOCTOR = "01M6MSQWFCK15Q3X04AQEQ0SD1";
+const NOW = new Date("2026-12-09T15:00:00.000Z");
+const document = {
+  type: "DNI" as const,
+  number: documentNumberSchema.parse("12345678"),
+};
+
+const newPatient = createPatient(
+  ACCOUNT,
+  {
+    name: "Lucía",
+    lastName: "Torres",
+    document,
+    phone: "+51987654321",
+    email: "lucia@example.com",
+    birthDate: "1990-05-04",
+  },
+  NOW,
+);
+
+const appointment = createAppointment(
+  {
+    accountId: ACCOUNT,
+    organizationId: "01M6MSQWFCK15Q3X04AQEQ0SB1",
+    clinicId: CLINIC,
+    doctorUserId: DOCTOR,
+    patientId: newPatient.id,
+    specialty: "Pediatría",
+    wall: { date: "2026-12-15", time: "09:00" },
+  },
+  NOW,
+);
+
+const booking = (overrides: Partial<Booking> = {}): Booking => ({
+  appointment,
+  document,
+  newPatient,
+  monthlyCap: 10,
+  ...overrides,
+});
+
+const canceled = (codes: string[]) =>
+  new TransactionCanceledException({
+    message: "Transaction cancelled",
+    $metadata: {},
+    CancellationReasons: codes.map((Code) => ({ Code })),
+  });
+
+const transactionOf = async (input: Booking) => {
+  const { client, inputs } = capturingClient();
+  const outcome = await new AppointmentRepository(client, "MainTable").book(
+    input,
+  );
+  const [transaction] = inputs as TransactWriteCommandInput[];
+  return { outcome, items: transaction.TransactItems ?? [] };
+};
+
+const outcomeWhen = (codes: string[], input = booking()) =>
+  new AppointmentRepository(
+    capturingClient({ failure: canceled(codes) }).client,
+    "MainTable",
+  ).book(input);
+
+test("con una ficha nueva, la ficha, su documento, el horario, el mes y la cita van en una transacción, sin pisar nada", async () => {
+  const { outcome, items } = await transactionOf(booking());
+
+  assert.equal(outcome, "booked");
+  assert.deepEqual(
+    items.map((item) => item.Put?.Item?.PK ?? item.Update?.Key?.PK),
+    [
+      `PATIENT#${newPatient.id}`,
+      `PATIENT_DOCUMENT#${ACCOUNT}#DNI#12345678`,
+      `SLOT#${CLINIC}#${DOCTOR}#2026-12-15T09:00`,
+      `BOOKINGS#${ACCOUNT}#2026-12`,
+      `APPOINTMENT#${appointment.id}`,
+    ],
+  );
+  for (const item of items.filter(({ Put }) => Put)) {
+    assert.equal(item.Put?.ConditionExpression, "attribute_not_exists(PK)");
+  }
+});
+
+test("la cita queda en la agenda de la sede y en el historial del paciente, ordenada por su instante", async () => {
+  const { items } = await transactionOf(booking());
+
+  const item = items.at(-1)?.Put?.Item ?? {};
+  assert.deepEqual(
+    {
+      GSI1PK: item.GSI1PK,
+      GSI1SK: item.GSI1SK,
+      GSI2PK: item.GSI2PK,
+      Status: item.Status,
+      WallDate: item.WallDate,
+      WallTime: item.WallTime,
+      ScheduledAt: item.ScheduledAt,
+    },
+    {
+      GSI1PK: `CLINIC#${CLINIC}`,
+      GSI1SK: `APPOINTMENT#2026-12-15T14:00:00.000Z#${appointment.id}`,
+      GSI2PK: `PATIENT#${newPatient.id}`,
+      Status: "PENDING",
+      WallDate: "2026-12-15",
+      WallTime: "09:00",
+      ScheduledAt: "2026-12-15T14:00:00.000Z",
+    },
+  );
+});
+
+test("con una ficha que ya existe, no se escribe la ficha: sólo se comprueba que el documento sigue apuntando a ella", async () => {
+  const { items } = await transactionOf(booking({ newPatient: undefined }));
+
+  assert.equal(items.length, 4);
+  const [check] = items;
+  assert.deepEqual(check.ConditionCheck?.Key, {
+    PK: `PATIENT_DOCUMENT#${ACCOUNT}#DNI#12345678`,
+    SK: "!",
+  });
+  assert.equal(
+    check.ConditionCheck?.ConditionExpression,
+    "#PatientId = :patientId",
+  );
+  assert.deepEqual(check.ConditionCheck?.ExpressionAttributeValues, {
+    ":patientId": newPatient.id,
+  });
+});
+
+test("el mes suma uno sólo por debajo del tope, y sin tope suma siempre", async () => {
+  const withCap = (await transactionOf(booking())).items[3].Update;
+  const withoutCap = (await transactionOf(booking({ monthlyCap: null })))
+    .items[3].Update;
+
+  assert.match(withCap?.UpdateExpression ?? "", /^ADD #Count :one/);
+  assert.equal(
+    withCap?.ConditionExpression,
+    "(attribute_not_exists(#Count) AND :zero < :cap) OR #Count < :cap",
+  );
+  assert.equal(withCap?.ExpressionAttributeValues?.[":cap"], 10);
+  assert.equal(withoutCap?.ConditionExpression, undefined);
+  assert.equal(withoutCap?.ExpressionAttributeValues?.[":cap"], undefined);
+});
+
+test("si falla la condición del mes es «tope alcanzado», aunque el horario también esté tomado", async () => {
+  assert.equal(
+    await outcomeWhen([
+      "None",
+      "None",
+      "ConditionalCheckFailed",
+      "ConditionalCheckFailed",
+      "None",
+    ]),
+    "cap-reached",
+  );
+});
+
+test("si el horario ya existe es «horario tomado»; si otra reserva lo está escribiendo, es un choque que se reintenta", async () => {
+  assert.equal(
+    await outcomeWhen([
+      "None",
+      "None",
+      "ConditionalCheckFailed",
+      "None",
+      "None",
+    ]),
+    "slot-taken",
+  );
+  assert.equal(
+    await outcomeWhen(["None", "None", "TransactionConflict", "None", "None"]),
+    "conflict",
+  );
+});
+
+test("si otra reserva escribe a la vez la misma ficha o el mismo mes, es un choque que se reintenta", async () => {
+  assert.equal(
+    await outcomeWhen([
+      "ConditionalCheckFailed",
+      "None",
+      "None",
+      "None",
+      "None",
+    ]),
+    "conflict",
+  );
+  assert.equal(
+    await outcomeWhen(
+      ["ConditionalCheckFailed", "None", "None", "None"],
+      booking({ newPatient: undefined }),
+    ),
+    "conflict",
+  );
+  assert.equal(
+    await outcomeWhen(["None", "None", "None", "TransactionConflict", "None"]),
+    "conflict",
+  );
+});
+
+test("cualquier otro error de DynamoDB se propaga", async () => {
+  const failure = new Error("DynamoDB no disponible");
+  const repository = new AppointmentRepository(
+    capturingClient({ failure }).client,
+    "MainTable",
+  );
+
+  await assert.rejects(repository.book(booking()), failure);
+});
+
+test("la ficha de un documento se busca por su clave, con lectura consistente", async () => {
+  const { client, inputs } = capturingClient({
+    response: {
+      Item: { ItemType: "PATIENT_DOCUMENT", PatientId: newPatient.id },
+    },
+  });
+
+  const patientId = await new AppointmentRepository(
+    client,
+    "MainTable",
+  ).findPatientId(ACCOUNT, document);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, {
+    PK: `PATIENT_DOCUMENT#${ACCOUNT}#DNI#12345678`,
+    SK: "!",
+  });
+  assert.equal(get.ConsistentRead, true);
+  assert.equal(patientId, newPatient.id);
+});

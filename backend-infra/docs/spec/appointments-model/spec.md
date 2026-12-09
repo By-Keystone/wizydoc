@@ -9,6 +9,9 @@
   3. reservar;
   4. el tope del mes: el estado del link, las reservas perdidas y los avisos
      al dueño.
+- **Aprobado por el humano el 9 de diciembre de 2026:** los ítems del plan, el
+  ítem del mes de la cuenta para el tope, la ficha y la cita en un mismo
+  subdominio y el horario tomado por sede.
 - La autogestión del paciente (cancelar y reprogramar desde el correo) va en
   una spec aparte, después del portal.
 - **Reemplaza en backend-infra** a las tablas `appointment` y `patient` del
@@ -83,6 +86,18 @@ el horario esté en su disponibilidad son de la spec 3.
 - Reabrir un link a mano borrando citas falsas (PRODUCT.md, riesgos) exige
   ahora también bajar ese número. Lo hace WizyDoc a mano.
 
+## Lo que «reservar» exige a quien la llama
+
+«Reservar» confía en lo que recibe. Las rutas de las specs 3 y 4 tienen que:
+
+- leer la cuenta y la organización de la sede, nunca del cuerpo del pedido;
+- leer el tope del plan de la cuenta en el servidor;
+- comprobar que el médico atienda en la sede esa especialidad y que la hora
+  esté en sus bloques libres;
+- no mostrar ni mandar al paciente datos de una ficha que ya existía: sólo lo
+  que él mismo escribió;
+- limitar los pedidos por IP (WIZ-44) y validar el documento por tipo.
+
 ## Fuera de alcance
 
 - Las rutas: ver el portal, reservar, el estado del link y las reservas
@@ -111,3 +126,5 @@ el horario esté en su disponibilidad son de la spec 3.
   mes, aunque en UTC ya sea el mes siguiente.
 - La cita guarda la fecha y la hora de pared de la sede y el instante que les
   corresponde en `America/Lima`.
+- Una hora de pared que no existe no se reserva: el 30 de febrero no es el 2
+  de marzo.
