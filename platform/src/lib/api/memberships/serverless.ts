@@ -1,5 +1,7 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { backendFetch } from "@/lib/api/backend/fetch";
 import { MembershipRole } from "@/lib/utils";
 import z from "zod";
@@ -27,12 +29,15 @@ const membershipsSchema = z.object({
   ),
 });
 
-async function fetchOrganizations() {
+// `cache`: el layout del panel (el guard) y la página leen la misma lista en
+// un render; así sale un solo pedido (D-1 de
+// docs/features/inicio-organizacion/plan.md).
+const fetchOrganizations = cache(async () => {
   const response = await backendFetch("/api/users/me/memberships", {
     session: true,
   });
   return membershipsSchema.parse(await response.json()).organizations;
-}
+});
 
 // Aparte de `index.ts`, que llama al api de Railway: éste es el de
 // backend-infra, con `BACKEND=serverless`.

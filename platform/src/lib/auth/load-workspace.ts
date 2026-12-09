@@ -36,7 +36,7 @@ const loginPath = ({ accountId, resourceId, resourceType }: Workspace) =>
 
 // Next entrega los parámetros de la ruta sin decodificar (`%40` por `@`) y el
 // id del backend se compara tal cual. Un `%` mal formado no es de nadie.
-function decodeSegment(segment: string): string | null {
+export function decodeSegment(segment: string): string | null {
   try {
     return decodeURIComponent(segment);
   } catch {

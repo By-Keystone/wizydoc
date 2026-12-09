@@ -1,4 +1,6 @@
 import { organizationsApi } from "@/lib/api/organizations";
+import { serverlessOrganizationsApi } from "@/lib/api/organizations/serverless";
+import { isServerlessBackend } from "@/lib/backend";
 import { StatCard } from "../statcard";
 import { Building2, UserRound } from "lucide-react";
 
@@ -9,10 +11,9 @@ interface OrganizationStatsProps {
 export const OrganizationStats = async ({
   resourceId,
 }: OrganizationStatsProps) => {
-  const [{ clinicCount }, { doctorCount }] = await Promise.all([
-    organizationsApi.getClinicCount(resourceId),
-    organizationsApi.getDoctorCount(resourceId),
-  ]);
+  const { clinicCount, doctorCount } = isServerlessBackend()
+    ? await serverlessOrganizationsApi.summary(resourceId)
+    : await loadApiCounts(resourceId);
   return (
     <>
       <StatCard icon={UserRound} label="Médicos" value={doctorCount} />
@@ -21,3 +22,11 @@ export const OrganizationStats = async ({
     </>
   );
 };
+
+async function loadApiCounts(resourceId: string) {
+  const [{ clinicCount }, { doctorCount }] = await Promise.all([
+    organizationsApi.getClinicCount(resourceId),
+    organizationsApi.getDoctorCount(resourceId),
+  ]);
+  return { clinicCount, doctorCount };
+}

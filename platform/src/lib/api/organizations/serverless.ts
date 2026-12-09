@@ -14,6 +14,11 @@ const organizationsSchema = z.object({
   ),
 });
 
+const summarySchema = z.object({
+  clinicCount: z.number().int().nonnegative(),
+  doctorCount: z.number().int().nonnegative(),
+});
+
 export type ServerlessOrganization = z.infer<
   typeof organizationsSchema
 >["organizations"][number];
@@ -42,6 +47,17 @@ export const serverlessOrganizationsApi = {
       body: { name },
       session: true,
     }),
+  /**
+   * Las tarjetas de Inicio de la organización: cuántas sedes y cuántos
+   * médicos. Sólo para su `ADMIN`; los médicos son personas, no uno por sede.
+   */
+  summary: async (organizationId: string) => {
+    const response = await backendFetch(
+      `/api/organizations/${encodeURIComponent(organizationId)}/summary`,
+      { session: true },
+    );
+    return summarySchema.parse(await response.json());
+  },
   /** Las organizaciones de las que la persona es miembro, con sus sedes. */
   list: async (): Promise<ServerlessOrganization[]> => {
     const response = await backendFetch("/api/organizations", {
