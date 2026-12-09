@@ -77,14 +77,15 @@ formulario:
 | `patient.phone` | Con el código de país (`+…`) y un número válido para ese país según `libphonenumber-js`, de cualquier país. Se guarda en formato E.164. | «Revisa tu número de teléfono» |
 | `patient.email` | Un correo de hasta 254 caracteres. | «Correo inválido» |
 | `patient.documentType` | `DNI`, `CE` o `PASSPORT`. | «El tipo de documento no es válido» |
-| `patient.documentNumber` | Sin espacios, puntos ni guiones, en mayúsculas. De 1 a 20 caracteres. Un `DNI` son exactamente 8 dígitos. | «El número de documento no es válido» |
+| `patient.documentNumber` | Sin espacios, puntos ni guiones, en mayúsculas. De 1 a 20 caracteres, para cualquier tipo. | «El número de documento no es válido» |
 | `patient.birthDate` | Una fecha que existe, no posterior a hoy. | «Revisa tu fecha de nacimiento» |
 | `date` y `time` | Una hora de la sede que existe (`AAAA-MM-DD` y `HH:mm`). | «Ese horario ya no está disponible. Vuelve atrás y elige otro.» |
 | `clinicId`, `doctorUserId` | ULID. | «Ese médico o especialidad ya no está disponible en esta sede. Recarga la página y vuelve a elegirlos.» |
 
-El teléfono validado por país, el DNI de 8 dígitos y la fecha de nacimiento no
-posterior a hoy son nuevos. Los dos últimos los pidió la revisión de seguridad
-de la spec 1.
+El teléfono validado por país y la fecha de nacimiento no posterior a hoy son
+nuevos. El número de documento queda libre, como hoy: validar un DNI por su
+forma no dice si es real, y eso pide un servicio que lo verifique (decidido por
+el humano el 9 de diciembre de 2026).
 
 **Después de validar, en este orden:**
 
@@ -127,6 +128,7 @@ prueba documentos al azar no puede saber quién es paciente del consultorio.
 - Avisar al médico de la cita nueva: hoy tampoco se avisa.
 - El límite por IP (WIZ-44) y no dejar reservar a quien ya tiene una cita
   pendiente.
+- Verificar que un DNI exista, con un servicio externo.
 
 ## Criterios de aceptación
 
@@ -139,7 +141,6 @@ prueba documentos al azar no puede saber quién es paciente del consultorio.
 - La cuenta y la organización de la cita son las de la sede, aunque el cuerpo
   traiga otras.
 - Cada regla de la entrada responde 400 con su mensaje.
-- Un DNI que no son 8 dígitos responde 400.
 - Un teléfono que no existe para su país responde 400, y uno válido de
   Argentina se acepta y se guarda en formato E.164.
 - Una fecha de nacimiento posterior a hoy responde 400.
