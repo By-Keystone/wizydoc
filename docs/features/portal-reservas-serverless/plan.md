@@ -65,8 +65,10 @@ La respuesta tiene la misma forma que hoy.
   igual cuenta a cada visitante una vez al día.
 
 **D-6. Con sesión de WizyDoc, la visita no se cuenta.**
-- Si el navegador tiene la cookie de sesión (`session_id_token`), la reserva
-  perdida no se manda y reservar va sin `visitorId`.
+- Si el navegador tiene una cookie de sesión (`session_id_token` o
+  `session_refresh_token`), la reserva perdida no se manda y reservar va sin
+  `visitorId`. El refresh token cuenta porque el ID token vence en una hora y
+  el middleware no lo renueva en el portal, que es público.
 - **Cambia respecto de hoy:** el api viejo excluye sólo a quien tiene sesión
   en la misma cuenta. Platform no sabe de qué cuenta es la sede sin otra
   lectura, y un paciente no tiene cuenta en WizyDoc: quien tiene sesión es
