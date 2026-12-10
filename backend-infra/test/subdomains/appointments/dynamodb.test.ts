@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} from "@aws-sdk/client-dynamodb";
 import type {
   GetCommandInput,
   QueryCommandInput,
   TransactWriteCommandInput,
+  UpdateCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import {
@@ -426,4 +430,71 @@ test("las reservas del mes de la cuenta se leen del ítem que suma la transacci�
   assert.equal(count, 8);
   assert.deepEqual(get.Key, { PK: `BOOKINGS#${ACCOUNT}#2026-12`, SK: "!" });
   assert.equal(get.ConsistentRead, true);
+});
+
+test("el uso del mes trae las reservas y los topes ya avisados, con lectura consistente; sin ítem, el mes está vacío", async () => {
+  const { client, inputs } = capturingClient({
+    response: {
+      Item: {
+        ItemType: "ACCOUNT_BOOKINGS",
+        Count: 9,
+        WarningSentForCaps: new Set([10]),
+      },
+    },
+  });
+  const repository = new AppointmentRepository(client, "MainTable");
+
+  const usage = await repository.findMonthUsage(ACCOUNT, "2026-12");
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(usage, {
+    count: 9,
+    warningSentForCaps: [10],
+    capReachedSentForCaps: [],
+  });
+  assert.deepEqual(get.Key, { PK: `BOOKINGS#${ACCOUNT}#2026-12`, SK: "!" });
+  assert.equal(get.ConsistentRead, true);
+
+  const empty = await new AppointmentRepository(
+    capturingClient().client,
+    "MainTable",
+  ).findMonthUsage(ACCOUNT, "2027-01");
+  assert.deepEqual(empty, {
+    count: 0,
+    warningSentForCaps: [],
+    capReachedSentForCaps: [],
+  });
+});
+
+test("marcar un aviso suma su tope al conjunto del mes sólo si no estaba; si ya estaba, no marca", async () => {
+  const { client, inputs } = capturingClient();
+
+  const marked = await new AppointmentRepository(
+    client,
+    "MainTable",
+  ).markCapNoticeSent(ACCOUNT, "2026-12", "reached", 10);
+
+  const [update] = inputs as UpdateCommandInput[];
+  assert.equal(marked, true);
+  assert.deepEqual(update.Key, { PK: `BOOKINGS#${ACCOUNT}#2026-12`, SK: "!" });
+  assert.equal(update.UpdateExpression, "ADD #Sent :caps");
+  assert.deepEqual(update.ExpressionAttributeNames, {
+    "#Sent": "CapReachedSentForCaps",
+  });
+  assert.deepEqual(update.ExpressionAttributeValues, {
+    ":caps": new Set([10]),
+    ":cap": 10,
+  });
+  assert.match(update.ConditionExpression ?? "", /NOT contains\(#Sent, :cap\)/);
+
+  const taken = await new AppointmentRepository(
+    capturingClient({
+      failure: new ConditionalCheckFailedException({
+        message: "The conditional request failed",
+        $metadata: {},
+      }),
+    }).client,
+    "MainTable",
+  ).markCapNoticeSent(ACCOUNT, "2026-12", "warning", 10);
+  assert.equal(taken, false);
 });

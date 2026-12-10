@@ -13,7 +13,16 @@ import type {
 import type { ScheduleBlock } from "../src/subdomains/appointments/domain/slots";
 import type { IAccountPlans } from "../src/subdomains/appointments/application/ports/account-plans.port";
 import type {
+  IOwnerContacts,
+  OwnerContact,
+} from "../src/subdomains/appointments/application/ports/owner-contacts.port";
+import type {
+  CapNoticeKind,
+  MonthUsage,
+} from "../src/subdomains/appointments/domain/cap-notice";
+import type {
   AppointmentConfirmation,
+  MonthlyCapNotice,
   IAppointmentEmails,
 } from "../src/subdomains/appointments/application/ports/appointment-emails.port";
 import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
@@ -892,6 +901,42 @@ export class InMemoryAppointments implements IAppointments {
     this.appointments.push(appointment);
     return "booked";
   }
+
+  // Por `<cuenta>#<mes>#<aviso>`: los topes para los que ya salió.
+  readonly capNoticesSent = new Map<string, Set<number>>();
+
+  async findMonthUsage(accountId: string, month: string): Promise<MonthUsage> {
+    const sent = (kind: CapNoticeKind) => [
+      ...(this.capNoticesSent.get(`${accountId}#${month}#${kind}`) ?? []),
+    ];
+    return {
+      count: this.bookingsByMonth.get(`${accountId}#${month}`) ?? 0,
+      warningSentForCaps: sent("warning"),
+      capReachedSentForCaps: sent("reached"),
+    };
+  }
+
+  async markCapNoticeSent(
+    accountId: string,
+    month: string,
+    kind: CapNoticeKind,
+    cap: number,
+  ): Promise<boolean> {
+    if (!this.bookingsByMonth.has(`${accountId}#${month}`)) return false;
+    const key = `${accountId}#${month}#${kind}`;
+    const sent = this.capNoticesSent.get(key) ?? new Set<number>();
+    if (sent.has(cap)) return false;
+    this.capNoticesSent.set(key, sent.add(cap));
+    return true;
+  }
+}
+
+export class InMemoryOwnerContacts implements IOwnerContacts {
+  readonly owners = new Map<string, OwnerContact>();
+
+  async findOwner(accountId: string) {
+    return this.owners.get(accountId);
+  }
 }
 
 export class InMemoryBookingDirectory implements IBookingDirectory {
@@ -957,6 +1002,14 @@ export class InMemoryAppointmentEmails implements IAppointmentEmails {
   async sendConfirmation(confirmation: AppointmentConfirmation) {
     if (this.failOnSend) throw new Error("SES no disponible");
     this.sent.push(confirmation);
+  }
+
+  readonly capNotices: MonthlyCapNotice[] = [];
+  failOnCapNotice = false;
+
+  async sendMonthlyCapNotice(notice: MonthlyCapNotice) {
+    if (this.failOnCapNotice) throw new Error("SES no disponible");
+    this.capNotices.push(notice);
   }
 }
 

@@ -20,6 +20,9 @@ export class SignUpEmailTemplates extends Construct {
   // El correo de la cita reservada (docs/spec/booking-reserve). Vive aquí
   // para no repetir cómo se arma una plantilla de SES.
   readonly appointmentConfirmed: SignUpEmailTemplate;
+  // Los avisos al dueño al 80 % y al 100 % del tope (docs/spec/booking-cap-emails).
+  readonly monthlyCapWarning: SignUpEmailTemplate;
+  readonly monthlyCapReached: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -35,6 +38,14 @@ export class SignUpEmailTemplates extends Construct {
     this.appointmentConfirmed = this.template(
       "appointment-confirmed",
       "Tu cita en {{clinicName}} está reservada",
+    );
+    this.monthlyCapWarning = this.template(
+      "monthly-cap-warning",
+      "Llevas {{bookedCount}} de las {{monthlyCap}} citas de tu plan este mes",
+    );
+    this.monthlyCapReached = this.template(
+      "monthly-cap-reached",
+      "Tu link de reservas ya no recibe citas este mes",
     );
   }
 

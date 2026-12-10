@@ -23,8 +23,10 @@ import {
   InMemoryAppointments,
   InMemoryBookingDirectory,
   InMemoryMissedBookings,
+  InMemoryOwnerContacts,
 } from "../../fakes";
 import { MissedBookingRecorder } from "../../../src/subdomains/appointments/application/missed-booking-recorder";
+import { MonthlyCapNotifier } from "../../../src/subdomains/appointments/application/monthly-cap-notifier";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const OTHER_ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA2";
@@ -58,6 +60,7 @@ const withPatient = (patient: Record<string, unknown>) =>
 const reserveFlow = ({
   plan = "FREE" as AccountPlan,
   seesTakenSlots = true,
+  now = NOW,
 } = {}) => {
   const directory = new InMemoryBookingDirectory();
   directory.clinics.set(SEDE, {
@@ -84,11 +87,18 @@ const reserveFlow = ({
   plans.plans.set(ACCOUNT, plan);
   const emails = new InMemoryAppointmentEmails();
   const missedBookings = new InMemoryMissedBookings();
+  const owners = new InMemoryOwnerContacts();
+  owners.owners.set(ACCOUNT, {
+    email: "dueno@example.com",
+    givenName: "Ana",
+    familyName: "Pérez",
+  });
   return {
     directory,
     appointments,
     emails,
     missedBookings,
+    owners,
     call: async (body: unknown = validBody()) => {
       const response = await handleReserveAppointment(
         { body: JSON.stringify(body), headers: {} },
@@ -103,14 +113,15 @@ const reserveFlow = ({
             plans,
             new BookAppointmentUseCase(
               appointments,
-              () => NOW,
+              () => now,
               async () => {},
             ),
             emails,
-            new MissedBookingRecorder(missedBookings, () => NOW),
-            () => NOW,
+            new MissedBookingRecorder(missedBookings, () => now),
+            new MonthlyCapNotifier(appointments, owners, emails),
+            () => now,
           ),
-          now: () => NOW,
+          now: () => now,
         },
       );
       return { status: response.statusCode, body: JSON.parse(response.body) };
@@ -399,4 +410,51 @@ test("un visitorId mal formado no bloquea la reserva y, con el link cerrado, no 
   const { body } = await closed.call(validBody({ visitorId: "corto" }));
   assert.equal(body.code, "BOOKING_CLOSED");
   assert.equal(closed.missedBookings.recorded.length, 0);
+});
+
+test("ningún aviso lleva el nombre, el documento, el correo ni el teléfono del paciente", async () => {
+  const flow = reserveFlow();
+  flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 7);
+
+  await flow.call();
+
+  assert.equal(flow.emails.capNotices.length, 1);
+  const notice = JSON.stringify(flow.emails.capNotices[0]);
+  for (const value of [
+    "Lucía",
+    "Torres",
+    "12345678",
+    "987 654 321",
+    "lucia@example.com",
+  ]) {
+    assert.ok(!notice.includes(value), value);
+  }
+});
+
+test("si mandar el aviso falla, la reserva responde 201 igual y el aviso no se reintenta con la reserva siguiente", async (context) => {
+  context.mock.method(console, "error", () => {});
+  const flow = reserveFlow();
+  flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 7);
+  flow.emails.failOnCapNotice = true;
+
+  const first = await flow.call();
+  flow.emails.failOnCapNotice = false;
+  const second = await flow.call(validBody({ time: "09:30" }));
+
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.equal(flow.emails.capNotices.length, 0);
+});
+
+test("el aviso del tope cuenta la reserva en el mes de Lima: el 31 de diciembre a las 22:30 es diciembre, aunque en UTC ya sea enero", async () => {
+  // 31 de diciembre de 2026, 22:30 en Lima.
+  const flow = reserveFlow({ now: new Date("2027-01-01T03:30:00.000Z") });
+  flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 7);
+
+  const { status } = await flow.call(validBody({ date: "2027-01-04" }));
+
+  assert.equal(status, 201);
+  const [notice] = flow.emails.capNotices;
+  assert.equal(notice.monthName, "diciembre");
+  assert.equal(notice.renewsOn, "1 de enero");
 });

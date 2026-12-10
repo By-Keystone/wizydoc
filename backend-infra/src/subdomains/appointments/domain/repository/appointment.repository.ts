@@ -1,6 +1,7 @@
 import type { ULID } from "ulid";
 import type { WallTime } from "../../../../clinic-time";
 import type { Appointment } from "../appointment.entity";
+import type { CapNoticeKind, MonthUsage } from "../cap-notice";
 import type { Patient, PatientDocument } from "../patient.entity";
 
 export interface Booking {
@@ -42,4 +43,16 @@ export interface IAppointments {
   countBookings(accountId: ULID, month: string): Promise<number>;
   /** La ficha (si es nueva), la cita, el horario y el mes, en una transacción. */
   book(booking: Booking): Promise<BookingOutcome>;
+  /** Las reservas del mes y los avisos que ya salieron, con lectura consistente. */
+  findMonthUsage(accountId: ULID, month: string): Promise<MonthUsage>;
+  /**
+   * Marca el aviso como enviado para ese tope en el mes. `false` si ya
+   * estaba marcado: otra reserva lo manda.
+   */
+  markCapNoticeSent(
+    accountId: ULID,
+    month: string,
+    kind: CapNoticeKind,
+    cap: number,
+  ): Promise<boolean>;
 }

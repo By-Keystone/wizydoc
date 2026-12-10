@@ -1,0 +1,11 @@
+Hola{{#if ownerName}} {{ownerName}}{{/if}},
+
+Tus pacientes ya reservaron {{bookedCount}} de las {{monthlyCap}} citas que incluye tu plan {{planName}} en {{monthName}}. Cuando lleguen a {{monthlyCap}}, tu link de reservas dejará de recibir citas hasta el {{renewsOn}}. Las citas ya reservadas no cambian.
+
+{{#if nextPlanMonthlyCap}}El plan {{nextPlanName}} incluye {{nextPlanMonthlyCap}} citas al mes.{{else}}El plan {{nextPlanName}} se arma a la medida de tu red.{{/if}}
+
+Pedir el plan {{nextPlanName}}: {{{requestPlanUrl}}}
+{{#unless hasPatientContact}}
+Tus pacientes no verán ningún número para contactarte. Puedes agregarlo desde tu panel.
+{{/unless}}
+Ir a mi panel: {{{panelUrl}}}
