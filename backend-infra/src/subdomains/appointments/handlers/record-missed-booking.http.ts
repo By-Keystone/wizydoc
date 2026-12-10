@@ -5,8 +5,11 @@ import {
   HTTP_STATUS,
   messageResponse,
   noContentResponse,
+  parseJsonBody,
   type PublicApiGatewayEvent,
 } from "../../../http/api-gateway";
+import { INVALID_REQUEST } from "../../../http/messages";
+import { visitorIdSchema } from "../domain/visitor-id";
 import type { RecordMissedBookingUseCase } from "../application/record-missed-booking.usecase";
 import { CLINIC_NOT_FOUND, MISSED_BOOKING_FAILED } from "./http-messages";
 
@@ -24,8 +27,18 @@ export const handleRecordMissedBooking = async (
     return messageResponse(HTTP_STATUS.BAD_REQUEST, CLINIC_NOT_FOUND);
   }
 
+  const body = z
+    .object({ visitorId: visitorIdSchema })
+    .safeParse(parseJsonBody(event.body));
+  if (!body.success) {
+    return messageResponse(HTTP_STATUS.BAD_REQUEST, INVALID_REQUEST);
+  }
+
   try {
-    const result = await recordMissedBooking.execute(clinicId.data);
+    const result = await recordMissedBooking.execute(
+      clinicId.data,
+      body.data.visitorId,
+    );
     return result.kind === "not-found"
       ? messageResponse(HTTP_STATUS.NOT_FOUND, CLINIC_NOT_FOUND)
       : noContentResponse();

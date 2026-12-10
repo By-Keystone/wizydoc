@@ -18,7 +18,10 @@ import type {
 } from "../src/subdomains/appointments/application/ports/appointment-emails.port";
 import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
 import { toWallTime, type WallTime } from "../src/clinic-time";
-import type { IMissedBookings } from "../src/subdomains/appointments/application/ports/missed-bookings.port";
+import type {
+  IMissedBookings,
+  MissedBookingOutcome,
+} from "../src/subdomains/appointments/application/ports/missed-bookings.port";
 import {
   type Appointment,
   BLOCKING_STATUSES,
@@ -958,21 +961,47 @@ export class InMemoryAppointmentEmails implements IAppointmentEmails {
 }
 
 export class InMemoryMissedBookings implements IMissedBookings {
-  readonly recorded: { accountId: string; clinicId: string; at: Date }[] = [];
+  readonly recorded: {
+    accountId: string;
+    clinicId: string;
+    at: Date;
+    visitorId: string;
+  }[] = [];
   failOnRecord = false;
 
-  async countForClinicOn(accountId: string, clinicId: string, at: Date) {
+  private sameDay(accountId: string, clinicId: string, at: Date) {
     return this.recorded.filter(
       (missed) =>
         missed.accountId === accountId &&
         missed.clinicId === clinicId &&
         toWallTime(missed.at).date === toWallTime(at).date,
-    ).length;
+    );
   }
 
-  async record(accountId: string, clinicId: string, at: Date) {
+  async countForClinicOn(accountId: string, clinicId: string, at: Date) {
+    return this.sameDay(accountId, clinicId, at).length;
+  }
+
+  async record({
+    accountId,
+    clinicId,
+    at,
+    visitorId,
+  }: {
+    accountId: string;
+    clinicId: string;
+    at: Date;
+    visitorId: string;
+  }): Promise<MissedBookingOutcome> {
     if (this.failOnRecord) throw new Error("DynamoDB no disponible");
-    this.recorded.push({ accountId, clinicId, at });
-    return true;
+    if (
+      this.sameDay(accountId, clinicId, at).some(
+        (missed) => missed.visitorId === visitorId,
+      )
+    ) {
+      return "already-counted";
+    }
+    this.recorded.push({ accountId, clinicId, at, visitorId });
+    return "recorded";
   }
 }

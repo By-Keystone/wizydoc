@@ -9,8 +9,13 @@
 - **Decidido por el humano el 9 de diciembre de 2026:**
   - la spec 4 se parte en dos: ésta, y después los correos al dueño al 80 % y
     al 100 % del tope;
-  - las reservas perdidas se guardan una por visita, sin contador, y se
-    borran solas al año.
+  - las reservas perdidas se guardan sin contador y se borran solas a los 32
+    días, porque sólo se muestran las del mes en curso (lo que recuerda al
+    visitante, a los dos días);
+  - **se cuentan personas, no visitas:** el mismo visitante cuenta una sola
+    vez al día por sede, con un tope de 500 por sede al día sólo contra el
+    abuso. Un tope de 50 por visitas, como hoy, cortaba el número en silencio y
+    el administrador podía creer que era real.
 - **Queda fuera:** mostrar al administrador cuántas reservas se perdieron
   (va con Inicio de la sede) y editar el contacto de la sede (va con su
   configuración).
@@ -23,7 +28,8 @@
 | `POST /clinic/{id}/missed-bookings` | `POST /api/booking/clinics/{clinicId}/missed-bookings` |
 | La visita de alguien con sesión de la misma cuenta no cuenta: lo decide el api, que lee la sesión. | Lo decide platform, que sabe si quien visita tiene sesión, y no llama a la ruta. El backend no recibe la sesión en una ruta pública. |
 | El contacto de la sede se edita en su configuración. | Se lee del ítem de la sede (`PatientContact`), pero todavía no hay cómo editarlo en backend-infra: por ahora viene `null`. |
-| Las mismas reglas del link cerrado y del máximo de 50 reservas perdidas por sede al día. | Iguales. |
+| Cada visita al link cerrado cuenta, hasta 50 por sede al día: las recargas suman y el número se corta. | Cuenta cada visitante una vez al día por sede, hasta 500 por sede al día. |
+| La ruta no recibe nada. | Recibe `visitorId`: un identificador anónimo que platform guarda en el navegador del visitante. |
 
 ## El link cerrado
 
@@ -48,14 +54,29 @@ paciente reserva y no lo necesita.
 
 ## `POST /api/booking/clinics/{clinicId}/missed-bookings`
 
-Pública, con la clave de API y sin cuerpo. La llama platform cuando un paciente
-ve el link cerrado. Registra una reserva perdida sólo si:
+Pública, con la clave de API. La llama platform cuando un paciente ve el link
+cerrado:
+
+```json
+{ "visitorId": "<identificador anónimo del navegador>" }
+```
+
+- **`visitorId`** es un valor al azar que platform crea la primera vez y
+  guarda en una cookie del navegador. No dice quién es el visitante: sólo
+  permite reconocer que es el mismo. De 16 a 64 letras, números, `-` o `_`.
+
+Registra una reserva perdida sólo si:
 
 - el link está cerrado;
 - la sede tiene al menos un médico que recibe reservas (spec 2): sin médicos,
   el paciente no habría podido reservar igual;
-- la sede lleva menos de 50 reservas perdidas registradas ese día de Lima.
-  Sin ese máximo, un bucle contra la ruta pública inflaría el número.
+- ese visitante no se contó ya ese día de Lima en esa sede: recargar la página
+  no suma;
+- la sede lleva menos de 500 reservas perdidas ese día de Lima. Es un tope
+  contra el abuso (un script que cambia de `visitorId` en cada pedido), muy
+  por encima de lo que recibe un consultorio real. Puede pasarse un poco con
+  pedidos que llegan exactamente a la vez; lo cierra el límite por IP
+  (WIZ-44).
 
 En cualquier otro caso no registra nada y responde igual, para que la ruta no
 diga nada del estado de la cuenta.
@@ -64,14 +85,19 @@ diga nada del estado de la cuenta.
 |---|---|---|
 | 204 | La sede existe, registre o no. | — |
 | 400 | `clinicId` no es un ULID. | `{ "message": "No encontramos este consultorio." }` |
+| 400 | Falta `visitorId` o no cumple su forma. | `{ "message": "La solicitud no es válida." }` |
 | 404 | La sede no existe. | `{ "message": "No encontramos este consultorio." }` |
 | 500 | Falla DynamoDB. | `{ "message": "No pudimos registrar la visita. Intenta de nuevo." }` |
 
 ## Reservar con el link cerrado
 
-`POST /api/booking/appointments` (spec 3), cuando responde `BOOKING_CLOSED`,
-también registra una reserva perdida, con las mismas reglas. Si registrarla
-falla, la respuesta al paciente no cambia.
+`POST /api/booking/appointments` (spec 3) acepta además un `visitorId`
+opcional, con la misma forma. Cuando responde `BOOKING_CLOSED` y trae
+`visitorId`, también registra una reserva perdida, con las mismas reglas: si
+ese visitante ya se contó ese día, no suma. Sin `visitorId`, o con uno que no
+cumple su forma, no registra nada: sólo sirve para contar, así que uno mal
+formado no bloquea la reserva.
+Si registrarla falla, la respuesta al paciente no cambia.
 
 ## Fuera de alcance
 
@@ -102,13 +128,20 @@ falla, la respuesta al paciente no cambia.
 - Con el link abierto, no registra nada y responde 204.
 - Sin médicos que reciban reservas en la sede, no registra nada y responde
   204.
-- Con 50 reservas perdidas ese día en la sede, no registra la 51 y responde
+- El mismo visitante vuelve el mismo día y no suma otra reserva perdida; al
+  día siguiente sí suma.
+- Dos visitantes distintos el mismo día suman dos.
+- Con 500 reservas perdidas ese día en la sede, no registra la 501 y responde
   204; otra sede de la misma cuenta sí registra la suya.
+- Sin `visitorId`, o con uno que no cumple su forma, responde 400.
 - La reserva perdida se guarda en la cuenta y el mes de Lima de la visita.
 - Una sede que no existe responde 404.
 
 Reservar:
 
-- Reservar con el link cerrado registra una reserva perdida.
+- Reservar con el link cerrado y un `visitorId` registra una reserva perdida;
+  sin `visitorId`, no registra nada.
+- Un `visitorId` mal formado no bloquea la reserva y, con el link cerrado, no
+  registra nada.
 - Si registrar la reserva perdida falla, reservar igual responde 409 con
   `BOOKING_CLOSED`.

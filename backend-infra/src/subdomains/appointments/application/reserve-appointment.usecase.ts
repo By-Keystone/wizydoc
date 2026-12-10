@@ -13,6 +13,7 @@ import { maskName } from "../domain/masked-name";
 import { monthlyCapOf } from "../domain/monthly-cap";
 import { DOCUMENT_TYPES, documentNumberSchema } from "../domain/patient.entity";
 import { patientPhoneSchema } from "../domain/patient-phone";
+import { type VisitorId, visitorIdSchema } from "../domain/visitor-id";
 import type { IAppointments } from "../domain/repository/appointment.repository";
 import { freeSlotsOf, MAX_DAYS_AHEAD } from "../domain/slots";
 import type { BookAppointmentUseCase } from "./book-appointment.usecase";
@@ -53,6 +54,10 @@ export const reserveAppointmentSchema = (today: string) =>
         clinicId: z.ulid({ error: BOOKING_OPTION_UNAVAILABLE }),
         doctorUserId: z.ulid({ error: BOOKING_OPTION_UNAVAILABLE }),
         specialty: z.string({ error: BOOKING_OPTION_UNAVAILABLE }),
+        // Para contar la reserva perdida si el link está cerrado
+        // (docs/spec/booking-closed-link). Sólo sirve para contar: uno mal
+        // formado (una cookie vieja) se ignora y no bloquea la reserva.
+        visitorId: visitorIdSchema.optional().catch(undefined),
         date: z.string({ error: SLOT_UNAVAILABLE }),
         time: z.string({ error: SLOT_UNAVAILABLE }),
         patient: z.object(
@@ -189,7 +194,13 @@ export class ReserveAppointmentUseCase {
     });
     if (result.kind === "slot-taken") return { kind: "slot-unavailable" };
     if (result.kind === "cap-reached") {
-      await this.recordMissedBooking(clinic.accountId, clinic.id);
+      if (input.visitorId) {
+        await this.recordMissedBooking(
+          clinic.accountId,
+          clinic.id,
+          input.visitorId,
+        );
+      }
       return { kind: "booking-closed" };
     }
 
@@ -221,9 +232,17 @@ export class ReserveAppointmentUseCase {
 
   // Una reserva con el link cerrado también es una reserva perdida
   // (docs/spec/booking-closed-link). Si falla, la respuesta no cambia.
-  private async recordMissedBooking(accountId: string, clinicId: string) {
+  private async recordMissedBooking(
+    accountId: string,
+    clinicId: string,
+    visitorId: VisitorId,
+  ) {
     try {
-      await this.missedBookings.recordUnderDailyLimit(accountId, clinicId);
+      await this.missedBookings.recordUnderDailyLimit(
+        accountId,
+        clinicId,
+        visitorId,
+      );
     } catch (error) {
       console.error(
         "[reserve-appointment] falló registrar la reserva perdida:",

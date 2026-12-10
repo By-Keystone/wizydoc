@@ -1,4 +1,5 @@
 import type { ULID } from "ulid";
+import type { VisitorId } from "../domain/visitor-id";
 import type { BookingLink } from "./booking-link";
 import type { GetBookingClinicUseCase } from "./get-booking-clinic.usecase";
 import type { MissedBookingRecorder } from "./missed-booking-recorder";
@@ -23,7 +24,10 @@ export class RecordMissedBookingUseCase {
     >,
   ) {}
 
-  async execute(clinicId: ULID): Promise<RecordMissedBookingResult> {
+  async execute(
+    clinicId: ULID,
+    visitorId: VisitorId,
+  ): Promise<RecordMissedBookingResult> {
     const clinic = await this.directory.findClinic(clinicId);
     if (!clinic) return { kind: "not-found" };
     // Primero el link: abierto, que es lo común, no hace falta leer médicos.
@@ -35,7 +39,11 @@ export class RecordMissedBookingUseCase {
     if (result.kind === "not-found" || result.doctors.length === 0) {
       return { kind: "done" };
     }
-    await this.recorder.recordUnderDailyLimit(clinic.accountId, clinic.id);
+    await this.recorder.recordUnderDailyLimit(
+      clinic.accountId,
+      clinic.id,
+      visitorId,
+    );
     return { kind: "done" };
   }
 }

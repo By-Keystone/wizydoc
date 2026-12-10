@@ -358,12 +358,14 @@ test("un nombre con un link llega al correo enmascarado, sin el link", async () 
   );
 });
 
-test("reservar con el link cerrado registra una reserva perdida", async () => {
+test("reservar con el link cerrado y un visitorId registra una reserva perdida; sin visitorId, no registra nada", async () => {
   const flow = reserveFlow();
   flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 10);
 
   await flow.call();
+  assert.equal(flow.missedBookings.recorded.length, 0);
 
+  await flow.call(validBody({ visitorId: "visitante-0001-abcdef" }));
   assert.deepEqual(
     flow.missedBookings.recorded.map(({ accountId, clinicId }) => ({
       accountId,
@@ -379,8 +381,22 @@ test("si registrar la reserva perdida falla, reservar igual responde 409 con BOO
   flow.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 10);
   flow.missedBookings.failOnRecord = true;
 
-  const { status, body } = await flow.call();
+  const { status, body } = await flow.call(
+    validBody({ visitorId: "visitante-0001-abcdef" }),
+  );
 
   assert.equal(status, 409);
   assert.deepEqual(body, { message: BOOKING_CLOSED, code: "BOOKING_CLOSED" });
+});
+
+test("un visitorId mal formado no bloquea la reserva y, con el link cerrado, no registra nada", async () => {
+  const open = reserveFlow();
+  const { status } = await open.call(validBody({ visitorId: "corto" }));
+  assert.equal(status, 201);
+
+  const closed = reserveFlow();
+  closed.appointments.bookingsByMonth.set(`${ACCOUNT}#2026-12`, 10);
+  const { body } = await closed.call(validBody({ visitorId: "corto" }));
+  assert.equal(body.code, "BOOKING_CLOSED");
+  assert.equal(closed.missedBookings.recorded.length, 0);
 });

@@ -4,27 +4,44 @@ Cómo se implementa [la spec](./spec.md), en `appointments`.
 
 ## DynamoDB
 
-**Ítem nuevo, acordado con el humano el 9 de diciembre de 2026:** la reserva
-perdida.
+**Ítems nuevos, acordados con el humano el 9 de diciembre de 2026:** la
+reserva perdida y la marca del visitante (la opción 2 de la spec: contar
+personas y no visitas).
 
 | Ítem | `PK` | `SK` | Atributos | Lo escribe |
 |---|---|---|---|---|
-| Reserva perdida | `MISSED_BOOKINGS#<accountId>#<AAAA-MM>` | `<clinicId>#<AAAA-MM-DD>#<NN>` | `ItemType = MISSED_BOOKING`, `AccountId`, `ClinicId`, `CreatedAt`, `DeleteAfter` | `appointments` |
+| Reserva perdida | `MISSED_BOOKINGS#<accountId>#<AAAA-MM>` | `<clinicId>#n#<AAAA-MM-DD>#<ulid>` | `ItemType = MISSED_BOOKING`, `AccountId`, `ClinicId`, `CreatedAt`, `DeleteAfter` | `appointments` |
+| Marca del visitante | `MISSED_BOOKINGS#<accountId>#<AAAA-MM>` | `<clinicId>#v#<AAAA-MM-DD>#<visitorId>` | `ItemType = MISSED_BOOKING_VISITOR`, los mismos | `appointments` |
 
-- **Una por visita, sin contador** (AGENTS.md de la raíz). El mes de Lima va
-  en la partición: Inicio contará las del mes con una consulta
-  `Select: COUNT`. La clave de orden empieza por la sede y el día: las del
-  día se cuentan con `begins_with`, con lectura consistente.
-- **El máximo de 50 por sede y día es exacto.** `NN` es el número de la
-  reserva perdida en el día (`00` a `49`): la siguiente toma el número que da
-  la cuenta, con `attribute_not_exists(PK)`. Si dos visitas a la vez leen la
-  misma cuenta, sólo una escribe; la otra no se registra, y la respuesta es la
-  misma. Lo pidió la revisión de seguridad: con un ULID, una ráfaga de
-  pedidos simultáneos pasaba el máximo. El acuerdo con el humano era un ULID
-  en ese lugar; el ítem y su partición no cambian.
-- **Se borran solas al año** (`DeleteAfter`, el TTL de la tabla).
+- **Una por visitante y día, sin contador** (AGENTS.md de la raíz). El mes de
+  Lima va en la partición y la clase (`n` o `v`) va antes del día: Inicio
+  contará las del mes con `Select: COUNT` y `begins_with(<clinicId>#n#)`, sin
+  filtro, y las del día se cuentan con `begins_with(<clinicId>#n#<día>#)`,
+  con lectura consistente.
+- **Se escriben juntas**, en una transacción con dos `Put` y
+  `attribute_not_exists(PK)`. La reserva perdida lleva un ULID nuevo, así que
+  sólo la marca puede chocar: si ya existe, o la transacción choca con otro
+  pedido del mismo visitante, ya se contó hoy en la sede y no suma. Cualquier
+  otro motivo de cancelación es un fallo de DynamoDB y se propaga. La
+  respuesta es la misma en todos los casos.
+- **El máximo de 500 por sede y día es aproximado.** Se cuenta y después se
+  escribe, así que una ráfaga de pedidos simultáneos lo pasa por los que
+  lleguen juntos. Sólo frena a un script que cambia de `visitorId` en cada
+  pedido, y lo cierra el límite por IP (WIZ-44). Decidido con el humano el 9
+  de diciembre de 2026: se descartó numerar las reservas perdidas del día
+  (`000` a `499`), que hacía exacto el máximo pero perdía a una persona real
+  cuando dos llegaban a la vez.
+- **El `visitorId` no identifica a nadie:** es un valor al azar de la cookie
+  de platform (`domain/visitor-id.ts`, 16 a 64 caracteres `[A-Za-z0-9_-]`).
+- **Se borran solas** (`DeleteAfter`, el TTL de la tabla): la reserva
+  perdida a los 32 días, porque sólo se muestra en el mes de Lima en curso y
+  32 días cubren cualquier mes aunque se escriba el día 1 (decidido con el
+  humano el 9 de diciembre de 2026); la marca del visitante a los dos días, porque sólo sirve el
+  día en que se escribe y guardar más un identificador del navegador
+  permitiría seguirlo entre cuentas (revisión de seguridad, Ley 29733).
 - Las claves entran en `src/dynamodb/keys.ts` (`missedBookingsPk`,
-  `missedBookingSk` y `missedBookingsOfClinicOnPrefix`): quien escribe y
+  `missedBookingSk`, `missedBookingVisitorSk` y
+  `missedBookingsOfClinicOnPrefix`): quien escribe y
   quien cuenta usan las mismas funciones.
 
 **Lecturas que ya existían:**
@@ -65,15 +82,20 @@ la sede. Mientras tanto el contacto es `null`.
 - **Handlers:** `get-booking-status.*` y `record-missed-booking.*`.
 - Reservar recibe `MissedBookingRecorder` y, con `BOOKING_CLOSED`, registra
   la reserva perdida dentro de un `try`.
-- **Para platform:** después de un `BOOKING_CLOSED` al reservar, no llamar a
-  `POST …/missed-bookings`: el backend ya registró esa visita.
+- Reservar acepta `visitorId` opcional: con `BOOKING_CLOSED` registra la
+  reserva perdida sólo si viene. Uno mal formado se ignora (`.catch`), para
+  que una cookie vieja no bloquee la reserva.
+- **Para platform:** crear la cookie `visitorId` y mandarla en
+  `POST …/missed-bookings` y al reservar; después de un `BOOKING_CLOSED` al
+  reservar, no llamar a `POST …/missed-bookings`.
 
 ## Pruebas
 
 - `booking-closed-link.test.ts`: los criterios de las dos rutas.
 - `reserve-appointment.test.ts`: los dos criterios de reservar.
-- `dynamodb.test.ts`: la reserva perdida (clave, mes de Lima, TTL), su
-  conteo y las reservas del mes.
+- `dynamodb.test.ts`: la reserva perdida y la marca del visitante (claves,
+  mes de Lima, TTL, la transacción y sus cancelaciones), su conteo y las
+  reservas del mes.
 - `test/infra/backend-stack.test.ts`: las dos rutas públicas y sus permisos.
   `accessByAction` lista aparte la consulta al índice
   (`dynamodb:Query (índice)`), porque una Lambda puede consultar la tabla y el
