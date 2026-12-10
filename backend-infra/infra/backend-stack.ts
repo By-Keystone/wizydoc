@@ -61,9 +61,23 @@ const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
     "PATIENT_DOCUMENT#*",
     "SLOT#*",
     "APPOINTMENT#*",
+    "MISSED_BOOKINGS#*",
   ],
   "dynamodb:UpdateItem": ["BOOKINGS#*"],
   "dynamodb:ConditionCheckItem": ["PATIENT_DOCUMENT#*"],
+  // Con el link cerrado, registra la reserva perdida (booking-closed-link).
+  "dynamodb:Query": ["MISSED_BOOKINGS#*"],
+};
+// El estado del link: la sede, el plan y las reservas del mes de la cuenta.
+const BOOKING_STATUS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["CLINIC#*", "ACCOUNT#*", "BOOKINGS#*"],
+};
+// La reserva perdida: además del estado, los médicos de la sede (como el
+// portal) y las reservas perdidas del día.
+const RECORD_MISSED_BOOKING_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["CLINIC#*", "USER#*", "ACCOUNT#*", "BOOKINGS#*"],
+  "dynamodb:Query": ["MISSED_BOOKINGS#*"],
+  "dynamodb:PutItem": ["MISSED_BOOKINGS#*"],
 };
 const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
@@ -423,6 +437,50 @@ export class BackendStack extends Stack {
     );
     reserveAppointmentFunction.addToRolePolicy(
       sendEmailWithTemplates([emailTemplates.appointmentConfirmed]),
+    );
+
+    // El link cerrado (docs/spec/booking-closed-link).
+    const getBookingStatusFunction = this.subdomainFunction(
+      "appointments",
+      "GetBookingStatusFunction",
+      "get-booking-status",
+      "Tells whether a clinic's booking link takes bookings, and its contact when it does not.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    const recordMissedBookingFunction = this.subdomainFunction(
+      "appointments",
+      "RecordMissedBookingFunction",
+      "record-missed-booking",
+      "Records a patient who found the booking link closed.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    bookingClinicResource
+      .addResource("status")
+      .addMethod(
+        "GET",
+        new apigateway.LambdaIntegration(getBookingStatusFunction),
+      );
+    bookingClinicResource
+      .addResource("missed-bookings")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(recordMissedBookingFunction),
+      );
+    grantTableAccess(
+      getBookingStatusFunction,
+      database.table,
+      BOOKING_STATUS_ACCESS,
+    );
+    grantTableAccess(
+      recordMissedBookingFunction,
+      database.table,
+      RECORD_MISSED_BOOKING_ACCESS,
+    );
+    grantIndexQuery(
+      recordMissedBookingFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+      ["CLINIC#*"],
     );
 
     const meFunction = this.subdomainFunction(

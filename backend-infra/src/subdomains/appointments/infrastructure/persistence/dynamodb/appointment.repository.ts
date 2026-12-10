@@ -68,6 +68,24 @@ export class AppointmentRepository implements IAppointments {
       : undefined;
   }
 
+  async countBookings(accountId: ULID, month: string): Promise<number> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: accountBookingsKey({ accountId, bookingMonth: month }),
+        ProjectionExpression: "#ItemType, #Count",
+        ExpressionAttributeNames: {
+          "#ItemType": "ItemType",
+          "#Count": "Count",
+        },
+        ConsistentRead: true,
+      }),
+    );
+    return Item?.ItemType === ACCOUNT_BOOKINGS_ITEM_TYPE
+      ? Number(Item.Count ?? 0)
+      : 0;
+  }
+
   async findBlockingWallTimes(
     clinicId: ULID,
     doctorUserId: ULID,

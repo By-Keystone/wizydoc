@@ -3,11 +3,13 @@ import { getClient } from "../../../dynamodb/client";
 import { requireEnv } from "../../../env";
 import type { ApiGatewayEvent } from "../../../http/api-gateway";
 import { BookAppointmentUseCase } from "../application/book-appointment.usecase";
+import { MissedBookingRecorder } from "../application/missed-booking-recorder";
 import { ReserveAppointmentUseCase } from "../application/reserve-appointment.usecase";
 import { SesAppointmentEmails } from "../infrastructure/email/ses/appointment-emails";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { AppointmentRepository } from "../infrastructure/persistence/dynamodb/appointment.repository";
 import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
+import { DynamoDBMissedBookings } from "../infrastructure/persistence/dynamodb/missed-bookings";
 import { handleReserveAppointment } from "./reserve-appointment.http";
 
 const tableName = requireEnv("TABLE_NAME");
@@ -24,6 +26,9 @@ const dependencies = {
       fromAddress: requireEnv("EMAIL_FROM"),
       confirmationTemplate: requireEnv("APPOINTMENT_CONFIRMED_TEMPLATE"),
     }),
+    new MissedBookingRecorder(
+      new DynamoDBMissedBookings(documentClient, tableName),
+    ),
   ),
 };
 

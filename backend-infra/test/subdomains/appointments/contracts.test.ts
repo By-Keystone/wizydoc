@@ -70,6 +70,7 @@ test("appointments lee la sede que escribe organizations", async () => {
     address: "Av. Arequipa 123",
     accountId: user.accountId,
     organizationId: clinic.organizationId,
+    patientContact: null,
   });
 });
 

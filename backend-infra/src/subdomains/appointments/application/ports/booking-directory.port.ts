@@ -13,6 +13,8 @@ export interface BookingClinic {
   /** Para reservar: nunca se muestran en el portal. */
   accountId: ULID;
   organizationId: ULID;
+  /** El «WhatsApp o teléfono para pacientes» de la sede, si lo agregaron. */
+  patientContact: string | null;
 }
 
 export interface ClinicDoctorMembership {

@@ -13,12 +13,14 @@ import { maskName } from "../domain/masked-name";
 import { monthlyCapOf } from "../domain/monthly-cap";
 import { DOCUMENT_TYPES, documentNumberSchema } from "../domain/patient.entity";
 import { patientPhoneSchema } from "../domain/patient-phone";
+import { type VisitorId, visitorIdSchema } from "../domain/visitor-id";
 import type { IAppointments } from "../domain/repository/appointment.repository";
 import { freeSlotsOf, MAX_DAYS_AHEAD } from "../domain/slots";
 import type { BookAppointmentUseCase } from "./book-appointment.usecase";
 import type { IAccountPlans } from "./ports/account-plans.port";
 import type { IAppointmentEmails } from "./ports/appointment-emails.port";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
+import type { MissedBookingRecorder } from "./missed-booking-recorder";
 
 export const BOOKING_OPTION_UNAVAILABLE =
   "Ese médico o especialidad ya no está disponible en esta sede. Recarga la página y vuelve a elegirlos.";
@@ -52,6 +54,10 @@ export const reserveAppointmentSchema = (today: string) =>
         clinicId: z.ulid({ error: BOOKING_OPTION_UNAVAILABLE }),
         doctorUserId: z.ulid({ error: BOOKING_OPTION_UNAVAILABLE }),
         specialty: z.string({ error: BOOKING_OPTION_UNAVAILABLE }),
+        // Para contar la reserva perdida si el link está cerrado
+        // (docs/spec/booking-closed-link). Sólo sirve para contar: uno mal
+        // formado (una cookie vieja) se ignora y no bloquea la reserva.
+        visitorId: visitorIdSchema.optional().catch(undefined),
         date: z.string({ error: SLOT_UNAVAILABLE }),
         time: z.string({ error: SLOT_UNAVAILABLE }),
         patient: z.object(
@@ -110,6 +116,10 @@ export class ReserveAppointmentUseCase {
     private readonly plans: IAccountPlans,
     private readonly bookAppointment: Pick<BookAppointmentUseCase, "execute">,
     private readonly emails: IAppointmentEmails,
+    private readonly missedBookings: Pick<
+      MissedBookingRecorder,
+      "recordUnderDailyLimit"
+    >,
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -183,7 +193,16 @@ export class ReserveAppointmentUseCase {
       monthlyCap: monthlyCapOf(plan),
     });
     if (result.kind === "slot-taken") return { kind: "slot-unavailable" };
-    if (result.kind === "cap-reached") return { kind: "booking-closed" };
+    if (result.kind === "cap-reached") {
+      if (input.visitorId) {
+        await this.recordMissedBooking(
+          clinic.accountId,
+          clinic.id,
+          input.visitorId,
+        );
+      }
+      return { kind: "booking-closed" };
+    }
 
     // Con lo que se escribió, nunca con la ficha que ya existía: así nadie
     // averigua quién es paciente probando documentos. El nombre va
@@ -209,5 +228,26 @@ export class ReserveAppointmentUseCase {
       );
     }
     return { kind: "booked" };
+  }
+
+  // Una reserva con el link cerrado también es una reserva perdida
+  // (docs/spec/booking-closed-link). Si falla, la respuesta no cambia.
+  private async recordMissedBooking(
+    accountId: string,
+    clinicId: string,
+    visitorId: VisitorId,
+  ) {
+    try {
+      await this.missedBookings.recordUnderDailyLimit(
+        accountId,
+        clinicId,
+        visitorId,
+      );
+    } catch (error) {
+      console.error(
+        "[reserve-appointment] falló registrar la reserva perdida:",
+        errorName(error),
+      );
+    }
   }
 }

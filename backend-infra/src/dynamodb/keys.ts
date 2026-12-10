@@ -132,6 +132,41 @@ export const accountBookingsPk = (
   bookingMonth: string,
 ): AccountBookingsPk => `BOOKINGS#${accountId}#${bookingMonth}`;
 
+/**
+ * Las reservas perdidas de una cuenta en un mes de Lima
+ * (docs/spec/booking-closed-link). Bajo la sede van dos clases de ítems: la
+ * reserva perdida (`n#<día>#<ulid>`) y la marca del visitante que la dejó
+ * (`v#<día>#<visitorId>`). Que la marca no se repita hace que el mismo
+ * visitante cuente una vez al día. La clase va antes del día para contar las
+ * de un día o de todo el mes sin filtro.
+ */
+export type MissedBookingsPk = `MISSED_BOOKINGS#${string}#${string}`;
+export const missedBookingsPk = (
+  accountId: string,
+  month: string,
+): MissedBookingsPk => `MISSED_BOOKINGS#${accountId}#${month}`;
+
+/** El comienzo de las claves de las reservas perdidas de una sede en un día. */
+export const missedBookingsOfClinicOnPrefix = (
+  clinicId: string,
+  date: string,
+): `${string}#n#${string}#` => `${clinicId}#n#${date}#`;
+
+export type MissedBookingSk = `${string}#n#${string}#${string}`;
+export const missedBookingSk = (
+  clinicId: string,
+  date: string,
+  missedBookingId: string,
+): MissedBookingSk =>
+  `${missedBookingsOfClinicOnPrefix(clinicId, date)}${missedBookingId}`;
+
+export type MissedBookingVisitorSk = `${string}#v#${string}#${string}`;
+export const missedBookingVisitorSk = (
+  clinicId: string,
+  date: string,
+  visitorId: string,
+): MissedBookingVisitorSk => `${clinicId}#v#${date}#${visitorId}`;
+
 export type PatientPk = `PATIENT#${string}`;
 export const patientPk = (patientId: string): PatientPk =>
   `PATIENT#${patientId}`;
