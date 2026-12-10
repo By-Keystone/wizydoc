@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+  <body style="margin:0;padding:24px 0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;color:#000000;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;">
+            <tr>
+              <td style="padding:40px;">
+                <p style="margin:0 0 16px;font-size:20px;font-weight:bold;">Hola{{#if ownerName}} {{ownerName}}{{/if}},</p>
+                <p style="margin:0 0 16px;font-size:16px;line-height:24px;">Tus pacientes ya reservaron {{bookedCount}} de las {{monthlyCap}} citas que incluye tu plan {{planName}} en {{monthName}}. Cuando lleguen a {{monthlyCap}}, tu link de reservas dejará de recibir citas hasta el {{renewsOn}}. Las citas ya reservadas no cambian.</p>
+                <p style="margin:0 0 16px;font-size:16px;line-height:24px;">{{#if nextPlanMonthlyCap}}El plan {{nextPlanName}} incluye {{nextPlanMonthlyCap}} citas al mes.{{else}}El plan {{nextPlanName}} se arma a la medida de tu red.{{/if}}</p>
+                <p style="margin:8px 0 24px;"><a href="{{requestPlanUrl}}" style="display:inline-block;padding:12px 20px;background-color:#0f766e;color:#ffffff;font-size:16px;font-weight:bold;text-decoration:none;border-radius:6px;">Pedir el plan {{nextPlanName}}</a></p>
+                {{#unless hasPatientContact}}<p style="margin:0 0 16px;font-size:14px;line-height:20px;color:#555555;">Tus pacientes no verán ningún número para contactarte. Puedes agregarlo desde tu panel.</p>{{/unless}}
+                <p style="margin:0;"><a href="{{panelUrl}}" style="font-size:16px;color:#0f766e;">Ir a mi panel</a></p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

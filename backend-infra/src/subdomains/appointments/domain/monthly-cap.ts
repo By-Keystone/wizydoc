@@ -11,3 +11,19 @@ const MONTHLY_CAPS: Record<AccountPlan, number | null> = {
 
 export const monthlyCapOf = (plan: AccountPlan): number | null =>
   MONTHLY_CAPS[plan];
+
+// Cómo se llama cada plan en los correos (PRODUCT.md, «Planes»).
+export const PLAN_NAMES: Record<AccountPlan, string> = {
+  FREE: "Gratis",
+  CONSULTORIO: "Consultorio",
+  CLINICA: "Clínica",
+  RED: "Red",
+};
+
+// El plan que se ofrece al acercarse al tope. Red no tiene siguiente.
+export const NEXT_PLAN: Record<AccountPlan, AccountPlan | null> = {
+  FREE: "CONSULTORIO",
+  CONSULTORIO: "CLINICA",
+  CLINICA: "RED",
+  RED: null,
+};

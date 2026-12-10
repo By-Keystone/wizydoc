@@ -21,6 +21,7 @@ import type { IAccountPlans } from "./ports/account-plans.port";
 import type { IAppointmentEmails } from "./ports/appointment-emails.port";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
 import type { MissedBookingRecorder } from "./missed-booking-recorder";
+import type { MonthlyCapNotifier } from "./monthly-cap-notifier";
 
 export const BOOKING_OPTION_UNAVAILABLE =
   "Ese médico o especialidad ya no está disponible en esta sede. Recarga la página y vuelve a elegirlos.";
@@ -119,6 +120,10 @@ export class ReserveAppointmentUseCase {
     private readonly missedBookings: Pick<
       MissedBookingRecorder,
       "recordUnderDailyLimit"
+    >,
+    private readonly capNotifier: Pick<
+      MonthlyCapNotifier,
+      "notifyAfterBooking"
     >,
     private readonly now: () => Date = () => new Date(),
   ) {}
@@ -224,6 +229,20 @@ export class ReserveAppointmentUseCase {
       // con su propia reserva.
       console.error(
         "[reserve-appointment] falló el correo de confirmación:",
+        errorName(error),
+      );
+    }
+    // El aviso al dueño al 80 % o al tope (docs/spec/booking-cap-emails). La
+    // cita ya existe: si falla, no cambia la respuesta ni se reintenta.
+    try {
+      await this.capNotifier.notifyAfterBooking({
+        clinic,
+        plan,
+        bookingMonth: result.appointment.bookingMonth,
+      });
+    } catch (error) {
+      console.error(
+        "[reserve-appointment] falló el aviso del tope del mes:",
         errorName(error),
       );
     }

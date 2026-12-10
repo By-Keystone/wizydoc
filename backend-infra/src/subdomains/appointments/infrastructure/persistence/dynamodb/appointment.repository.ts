@@ -1,14 +1,19 @@
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import {
+  ConditionalCheckFailedException,
+  TransactionCanceledException,
+} from "@aws-sdk/client-dynamodb";
 import {
   type DynamoDBDocumentClient,
   GetCommand,
   TransactWriteCommand,
+  UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
 import type { WallTime } from "../../../../../clinic-time";
 import { clinicPk } from "../../../../../dynamodb/keys";
 import { queryAllPages } from "../../../../../dynamodb/query-all-pages";
 import { BLOCKING_STATUSES } from "../../../domain/appointment.entity";
+import type { CapNoticeKind, MonthUsage } from "../../../domain/cap-notice";
 import type {
   Booking,
   BookingOutcome,
@@ -25,6 +30,7 @@ import {
 } from "./appointment.mappers";
 import {
   ACCOUNT_BOOKINGS_ITEM_TYPE,
+  type AccountBookingsDynamoDBSchema,
   APPOINTMENT_ITEM_TYPE,
   type AppointmentDynamoDBSchema,
   PATIENT_DOCUMENT_ITEM_TYPE,
@@ -41,6 +47,15 @@ const cancellationCodes = (error: unknown): (string | undefined)[] =>
   error instanceof TransactionCanceledException
     ? (error.CancellationReasons ?? []).map(({ Code }) => Code)
     : [];
+
+// Dónde se marca cada aviso en el ítem de las reservas del mes.
+const CAP_NOTICE_ATTRIBUTES: Record<
+  CapNoticeKind,
+  "WarningSentForCaps" | "CapReachedSentForCaps"
+> = {
+  warning: "WarningSentForCaps",
+  reached: "CapReachedSentForCaps",
+};
 
 const isLostRace = (code: string | undefined) =>
   code === CONDITION_FAILED || code === TRANSACTION_CONFLICT;
@@ -230,6 +245,60 @@ export class AppointmentRepository implements IAppointments {
         return "conflict";
       }
       if (codes.slice(0, slotIndex).some(isLostRace)) return "conflict";
+      throw error;
+    }
+  }
+
+  async findMonthUsage(accountId: ULID, month: string): Promise<MonthUsage> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: accountBookingsKey({ accountId, bookingMonth: month }),
+        ProjectionExpression:
+          "#ItemType, #Count, #WarningSentForCaps, #CapReachedSentForCaps",
+        ExpressionAttributeNames: {
+          "#ItemType": "ItemType",
+          "#Count": "Count",
+          "#WarningSentForCaps": "WarningSentForCaps",
+          "#CapReachedSentForCaps": "CapReachedSentForCaps",
+        },
+        ConsistentRead: true,
+      }),
+    );
+    const item = Item as Partial<AccountBookingsDynamoDBSchema> | undefined;
+    if (item?.ItemType !== ACCOUNT_BOOKINGS_ITEM_TYPE) {
+      return { count: 0, warningSentForCaps: [], capReachedSentForCaps: [] };
+    }
+    return {
+      count: Number(item.Count ?? 0),
+      warningSentForCaps: [...(item.WarningSentForCaps ?? [])],
+      capReachedSentForCaps: [...(item.CapReachedSentForCaps ?? [])],
+    };
+  }
+
+  async markCapNoticeSent(
+    accountId: ULID,
+    month: string,
+    kind: CapNoticeKind,
+    cap: number,
+  ): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: accountBookingsKey({ accountId, bookingMonth: month }),
+          UpdateExpression: "ADD #Sent :caps",
+          // Sólo sobre el mes que ya tiene reservas, y si ese tope no estaba:
+          // de dos reservas a la vez, marca una sola.
+          ConditionExpression:
+            "attribute_exists(PK) AND (attribute_not_exists(#Sent) OR NOT contains(#Sent, :cap))",
+          ExpressionAttributeNames: { "#Sent": CAP_NOTICE_ATTRIBUTES[kind] },
+          ExpressionAttributeValues: { ":caps": new Set([cap]), ":cap": cap },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) return false;
       throw error;
     }
   }

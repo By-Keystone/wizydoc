@@ -490,6 +490,8 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
     [
       "BackendTest-account-exists",
       "BackendTest-appointment-confirmed",
+      "BackendTest-monthly-cap-reached",
+      "BackendTest-monthly-cap-warning",
       "BackendTest-sign-up-code",
     ],
   );
@@ -782,7 +784,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
   }
 });
 
-test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda su correo", () => {
+test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {
   const template = synthesizeBackend();
 
   assert.deepEqual(accessByAction(template, "ReserveAppointmentFunction"), {
@@ -792,6 +794,7 @@ test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de 
       "USER#*",
       "ACCOUNT#*",
       "PATIENT_DOCUMENT#*",
+      "BOOKINGS#*",
     ],
     "dynamodb:PutItem": [
       "PATIENT#*",
@@ -807,6 +810,8 @@ test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de 
   const policy = policyFor(template, "ReserveAppointmentFunction");
   assert.ok(policy.includes("/index/GSI1"));
   assert.ok(policy.includes(":template/BackendTest-appointment-confirmed"));
+  assert.ok(policy.includes(":template/BackendTest-monthly-cap-warning"));
+  assert.ok(policy.includes(":template/BackendTest-monthly-cap-reached"));
   assert.equal(policy.includes(":template/BackendTest-sign-up-code"), false);
   const { Variables } = functionProperties(
     template,
@@ -816,6 +821,15 @@ test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de 
     Variables.APPOINTMENT_CONFIRMED_TEMPLATE,
     "BackendTest-appointment-confirmed",
   );
+  assert.equal(
+    Variables.MONTHLY_CAP_WARNING_TEMPLATE,
+    "BackendTest-monthly-cap-warning",
+  );
+  assert.equal(
+    Variables.MONTHLY_CAP_REACHED_TEMPLATE,
+    "BackendTest-monthly-cap-reached",
+  );
+  assert.ok(Variables.FRONTEND_URL);
   assert.equal(Variables.ROUTE_POLICY, undefined);
 });
 

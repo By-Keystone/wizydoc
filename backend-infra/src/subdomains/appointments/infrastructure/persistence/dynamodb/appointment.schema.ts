@@ -59,6 +59,10 @@ export interface AccountBookingsDynamoDBSchema {
   AccountId: ULID;
   Month: string;
   Count: number;
+  /** Los topes para los que ya salió el aviso del 80 % (booking-cap-emails). */
+  WarningSentForCaps?: Set<number>;
+  /** Los topes para los que ya salió el aviso del 100 %. */
+  CapReachedSentForCaps?: Set<number>;
 }
 
 export interface PatientDynamoDBSchema {

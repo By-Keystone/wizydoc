@@ -55,7 +55,14 @@ const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
 const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
-  "dynamodb:GetItem": ["CLINIC#*", "USER#*", "ACCOUNT#*", "PATIENT_DOCUMENT#*"],
+  "dynamodb:GetItem": [
+    "CLINIC#*",
+    "USER#*",
+    "ACCOUNT#*",
+    "PATIENT_DOCUMENT#*",
+    // El uso del mes, para los avisos al dueño (booking-cap-emails).
+    "BOOKINGS#*",
+  ],
   "dynamodb:PutItem": [
     "PATIENT#*",
     "PATIENT_DOCUMENT#*",
@@ -410,12 +417,15 @@ export class BackendStack extends Stack {
       "appointments",
       "ReserveAppointmentFunction",
       "reserve-appointment",
-      "Books an appointment from the booking portal and emails the patient.",
+      "Books an appointment from the booking portal, emails the patient and warns the owner near the monthly cap.",
       {
         TABLE_NAME: database.table.tableName,
         EMAIL_FROM: props.emailFrom,
         APPOINTMENT_CONFIRMED_TEMPLATE:
           emailTemplates.appointmentConfirmed.name,
+        MONTHLY_CAP_WARNING_TEMPLATE: emailTemplates.monthlyCapWarning.name,
+        MONTHLY_CAP_REACHED_TEMPLATE: emailTemplates.monthlyCapReached.name,
+        FRONTEND_URL: props.frontendUrl,
       },
     );
     apiGateway.api.root
@@ -436,7 +446,11 @@ export class BackendStack extends Stack {
       ["CLINIC#*"],
     );
     reserveAppointmentFunction.addToRolePolicy(
-      sendEmailWithTemplates([emailTemplates.appointmentConfirmed]),
+      sendEmailWithTemplates([
+        emailTemplates.appointmentConfirmed,
+        emailTemplates.monthlyCapWarning,
+        emailTemplates.monthlyCapReached,
+      ]),
     );
 
     // El link cerrado (docs/spec/booking-closed-link).

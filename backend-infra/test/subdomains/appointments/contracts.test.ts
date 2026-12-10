@@ -8,6 +8,7 @@ import type {
 import { createSubscription } from "../../../src/subdomains/accounts/domain/subscription.entity";
 import { fromSubscriptionToDynamo } from "../../../src/subdomains/accounts/infrastructure/persistence/dynamodb/subscription.mappers";
 import { DynamoDBAccountPlans } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/account-plans";
+import { DynamoDBOwnerContacts } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/owner-contacts";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
 import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
@@ -23,6 +24,7 @@ import {
 import { phoneSchema } from "../../../src/subdomains/users/domain/value-objects/phone.vo";
 import { treatmentSchema } from "../../../src/subdomains/users/domain/value-objects/treatment.vo";
 import { UserProfileRepository } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user-profile.repository";
+import { fromAccountToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/account.mappers";
 import { fromDomainToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user.mappers";
 import { buildUser, capturingClient, sequenceClient } from "../../fakes";
 
@@ -198,4 +200,26 @@ test("appointments lee el plan de la suscripción que escribe accounts", async (
   const [get] = inputs as GetCommandInput[];
   assert.deepEqual(get.Key, { PK: item.PK, SK: item.SK });
   assert.equal(plan, "CONSULTORIO");
+});
+
+test("appointments lee el dueño de la cuenta y su correo y nombre, que escribe users", async () => {
+  const account = fromAccountToDynamo({
+    id: user.accountId,
+    ownerUserId: user.id,
+  });
+  const owner = await savedUserItem(null);
+  const { client, inputs } = sequenceClient({ Item: account }, { Item: owner });
+
+  const found = await new DynamoDBOwnerContacts(client, "MainTable").findOwner(
+    user.accountId,
+  );
+
+  const [getAccount, getUser] = inputs as GetCommandInput[];
+  assert.deepEqual(getAccount.Key, { PK: account.PK, SK: account.SK });
+  assert.deepEqual(getUser.Key, { PK: owner.PK, SK: owner.SK });
+  assert.deepEqual(found, {
+    email: user.email,
+    givenName: "Ana",
+    familyName: "Pérez",
+  });
 });

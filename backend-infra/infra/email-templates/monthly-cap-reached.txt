@@ -1,0 +1,13 @@
+Hola{{#if ownerName}} {{ownerName}}{{/if}},
+
+Tus pacientes reservaron las {{monthlyCap}} citas que incluye tu plan {{planName}} en {{monthName}}. Desde ahora, quien abra tu link verá «Este consultorio no está recibiendo reservas en línea por ahora». Las citas ya reservadas no cambian. Tu link vuelve a recibir reservas el {{renewsOn}}, o desde que pases al plan {{nextPlanName}}.
+
+{{#if nextPlanMonthlyCap}}El plan {{nextPlanName}} incluye {{nextPlanMonthlyCap}} citas al mes.{{else}}El plan {{nextPlanName}} se arma a la medida de tu red.{{/if}}
+
+En tu panel verás cuántos pacientes intentan reservar y no pueden.
+
+Pedir el plan {{nextPlanName}}: {{{requestPlanUrl}}}
+{{#unless hasPatientContact}}
+Tus pacientes no verán ningún número para contactarte. Puedes agregarlo desde tu panel.
+{{/unless}}
+Ir a mi panel: {{{panelUrl}}}
