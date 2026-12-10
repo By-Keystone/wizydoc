@@ -45,5 +45,7 @@ export async function backendRequest(
 export async function toBackendError(response: Response): Promise<ApiError> {
   const payload = await response.json().catch(() => null);
   const message = typeof payload?.message === "string" ? payload.message : "";
-  return new ApiError(response.status, message);
+  // `BOOKING_CLOSED` al reservar: el portal lo distingue por el código.
+  const code = typeof payload?.code === "string" ? payload.code : undefined;
+  return new ApiError(response.status, message, code);
 }

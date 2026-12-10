@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import { Card, CardContent } from "@/components/ui/card";
+import { serverlessBookingApi } from "@/lib/api/booking/serverless";
 import { clinicApi } from "@/lib/api/clinic";
 import type { ClinicLocation } from "@/lib/api/clinic/types";
 import { doctorsApi } from "@/lib/api/doctors";
+import { isServerlessBackend } from "@/lib/backend";
 import type { ClinicDoctor } from "@/lib/api/doctors/types";
 import { BookingClosed } from "./booking-closed";
 import { BookingHeader, getHeadingText } from "./booking-header";
@@ -15,6 +17,14 @@ interface Props {
 }
 
 const loadBookingData = cache(async (clinicId: string) => {
+  if (isServerlessBackend()) {
+    try {
+      return await serverlessBookingApi.clinic(clinicId);
+    } catch (error) {
+      console.error("[create-appointment] error fetching clinic:", error);
+      return { doctors: [], clinic: null };
+    }
+  }
   let doctors: ClinicDoctor[] = [];
   let clinic: ClinicLocation | null = null;
   try {
@@ -31,7 +41,9 @@ const loadBookingData = cache(async (clinicId: string) => {
 // Si la lectura falla se ve el wizard: el servidor frena la reserva al confirmar, y un fallo de lectura no debe cerrar el link de quien tiene cupo.
 async function loadBookingStatus(clinicId: string) {
   try {
-    return await clinicApi.getBookingStatus(clinicId);
+    return isServerlessBackend()
+      ? await serverlessBookingApi.status(clinicId)
+      : await clinicApi.getBookingStatus(clinicId);
   } catch (error) {
     console.error("[create-appointment] error fetching booking status:", error);
     return null;

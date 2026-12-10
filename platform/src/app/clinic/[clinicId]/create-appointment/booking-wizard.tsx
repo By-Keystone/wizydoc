@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import type { ClinicLocation } from "@/lib/api/clinic/types";
 import type { ClinicDoctor } from "@/lib/api/doctors/types";
@@ -50,6 +50,14 @@ export function BookingWizard({ doctors, clinic, clinicId }: Props) {
     durationMinutes: number;
   } | null>(null);
   const [patient, setPatient] = useState<BookingPatient | null>(null);
+
+  // Estable: el paso de fecha vuelve a pedir los horarios si cambia. Con
+  // `serverless` los horarios son del médico en esta sede.
+  const loadSlots = useCallback(
+    (doctorProfileId: string, from: string, to: string) =>
+      getDoctorSlotsAction(doctorProfileId, from, to, clinicId),
+    [clinicId],
+  );
 
   const cardContentRef = useRef<HTMLDivElement>(null);
   const previousStep = useRef(step);
@@ -137,7 +145,7 @@ export function BookingWizard({ doctors, clinic, clinicId }: Props) {
           {step === "datetime" && doctor && (
             <DateTimeStep
               slotsSourceId={doctor.doctorProfileId}
-              loadSlots={getDoctorSlotsAction}
+              loadSlots={loadSlots}
               onNext={(selection) => {
                 setDateTime(selection);
                 setStep("patient");

@@ -34,6 +34,16 @@ const ONBOARDING_ORGANIZATION_NAME = "Consultorio";
 // Otro nombre que el de la organización, para distinguirlos en el panel.
 const ONBOARDING_CLINIC_NAME = "Sede Miraflores";
 const DUPLICATED_NAME_MESSAGE = "Ya tienes una organización con ese nombre.";
+// El portal de reservas: los médicos de toda sede, el contacto de una sede
+// con el link cerrado y el paciente cuya reserva responde 400.
+const BOOKING_DOCTORS = [
+  { id: "doc-ana", displayName: "Dra. Ana Pérez", specialties: ["Pediatría"] },
+  { id: "doc-luis", displayName: "Luis Ramos", specialties: ["Cardiología"] },
+];
+const BOOKING_PATIENT_CONTACT = "+51987654321";
+const REJECTED_PATIENT_NAME = "Rechazado";
+const REJECTED_PATIENT_MESSAGE = "Revisa tu fecha de nacimiento";
+const closedBookingClinics = new Set();
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
 
 // Como `normalizeOrganizationName` de backend-infra, sin el caso de la ñ: no
@@ -565,6 +575,84 @@ const server = createServer(async (request, response) => {
     const forcedStatus = forcedStatusFor(email);
     if (forcedStatus) return rejectForced(response, forcedStatus);
     return sendJson(response, 200, issueTokens(email));
+  }
+
+  // El portal de reservas (docs/features/portal-reservas-serverless/plan.md).
+  // El id de la sede elige el caso: `cerrada-*` tiene el link cerrado,
+  // `tope-*` lo cierra al reservar y `sinmedicos-*` no tiene médicos. Los
+  // pedidos se registran con la sede en lugar del correo.
+  const bookingPath =
+    /^\/api\/booking\/(?:clinics\/([^/]+)(\/status|\/missed-bookings|\/doctors\/([^/]+)\/slots)?|appointments)$/.exec(
+      url.pathname,
+    );
+  if (bookingPath) {
+    const body =
+      request.method === "POST" ? await readBody(request) : undefined;
+    const clinicId = decodeURIComponent(bookingPath[1] ?? body?.clinicId ?? "");
+    const route = bookingPath[2] ?? (bookingPath[1] ? "" : "/appointments");
+    requests.push({
+      path: url.pathname,
+      email: clinicId,
+      method: request.method,
+      body,
+    });
+    const isClosed =
+      clinicId.startsWith("cerrada-") || closedBookingClinics.has(clinicId);
+
+    if (request.method === "GET" && route === "") {
+      return sendJson(response, 200, {
+        clinic: {
+          id: clinicId,
+          name: "Sede Miraflores",
+          address: "Av. Larco 123",
+        },
+        doctors: clinicId.startsWith("sinmedicos-") ? [] : BOOKING_DOCTORS,
+      });
+    }
+    if (request.method === "GET" && route === "/status") {
+      return sendJson(response, 200, {
+        isAcceptingBookings: !isClosed,
+        patientContact: isClosed ? BOOKING_PATIENT_CONTACT : null,
+      });
+    }
+    if (request.method === "GET" && route.endsWith("/slots")) {
+      // Todos los días del rango con 09:00 y 10:00: el 09:30 no se ofrece.
+      const days = {};
+      const from = url.searchParams.get("from") ?? "";
+      const to = url.searchParams.get("to") ?? "";
+      if (
+        !/^\d{4}-\d{2}-\d{2}$/.test(from) ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(to)
+      ) {
+        return sendJson(response, 400, { message: "El rango no es válido." });
+      }
+      for (
+        let day = new Date(`${from}T12:00:00Z`);
+        day.toISOString().slice(0, 10) <= to;
+        day.setUTCDate(day.getUTCDate() + 1)
+      ) {
+        days[day.toISOString().slice(0, 10)] = ["09:00", "10:00"];
+      }
+      return sendJson(response, 200, { durationMinutes: 30, days });
+    }
+    if (request.method === "POST" && route === "/missed-bookings") {
+      response.writeHead(204);
+      return response.end();
+    }
+    if (request.method === "POST" && route === "/appointments") {
+      if (body?.patient?.name === REJECTED_PATIENT_NAME) {
+        return sendJson(response, 400, { message: REJECTED_PATIENT_MESSAGE });
+      }
+      if (clinicId.startsWith("tope-") || isClosed) {
+        closedBookingClinics.add(clinicId);
+        return sendJson(response, 409, {
+          message:
+            "Este consultorio no está recibiendo reservas en línea por ahora",
+          code: "BOOKING_CLOSED",
+        });
+      }
+      return sendJson(response, 201, { message: "Cita creada con éxito" });
+    }
   }
 
   return sendJson(response, 404, { message: "Not found" });
