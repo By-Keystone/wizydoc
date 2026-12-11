@@ -498,3 +498,27 @@ test("marcar un aviso suma su tope al conjunto del mes sólo si no estaba; si ya
   ).markCapNoticeSent(ACCOUNT, "2026-12", "warning", 10);
   assert.equal(taken, false);
 });
+
+test("las reservas perdidas de la cuenta en el mes se cuentan en toda su partición, sin las marcas de los visitantes, sumando las páginas", async () => {
+  const { client, inputs } = sequenceClient(
+    { Count: 3, LastEvaluatedKey: { PK: "x", SK: "y" } },
+    { Count: 2 },
+  );
+
+  const count = await new DynamoDBMissedBookings(
+    client,
+    "MainTable",
+  ).countForAccountIn(ACCOUNT, "2026-12");
+
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(count, 5);
+  assert.equal(first.KeyConditionExpression, "#PK = :month");
+  assert.equal(first.FilterExpression, "#ItemType = :itemType");
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":month": `MISSED_BOOKINGS#${ACCOUNT}#2026-12`,
+    ":itemType": "MISSED_BOOKING",
+  });
+  assert.equal(first.Select, "COUNT");
+  assert.equal(first.ConsistentRead, true);
+  assert.deepEqual(second.ExclusiveStartKey, { PK: "x", SK: "y" });
+});
