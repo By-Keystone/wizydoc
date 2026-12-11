@@ -75,6 +75,35 @@ export class DynamoDBMissedBookings implements IMissedBookings {
     return Count;
   }
 
+  async countForAccountIn(accountId: ULID, month: string): Promise<number> {
+    // Toda la partición del mes, de todas las sedes (r-5 del PRD): el filtro
+    // descarta las marcas de los visitantes, que viven dos días. `COUNT`
+    // corta a 1 MB leído, así que se suman las páginas.
+    let total = 0;
+    let startKey: Record<string, unknown> | undefined;
+    do {
+      const { Count = 0, LastEvaluatedKey } = await this.client.send(
+        new QueryCommand({
+          TableName: this.tableName,
+          KeyConditionExpression: "#PK = :month",
+          FilterExpression: "#ItemType = :itemType",
+          ExpressionAttributeNames: { "#PK": "PK", "#ItemType": "ItemType" },
+          ExpressionAttributeValues: {
+            ":month": missedBookingsPk(accountId, month),
+            ":itemType": MISSED_BOOKING_ITEM_TYPE,
+          },
+          Select: "COUNT",
+          // Como las reservas del mes: la tarjeta muestra las dos cifras.
+          ConsistentRead: true,
+          ExclusiveStartKey: startKey,
+        }),
+      );
+      total += Count;
+      startKey = LastEvaluatedKey;
+    } while (startKey);
+    return total;
+  }
+
   async record({
     accountId,
     clinicId,
