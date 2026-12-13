@@ -8,12 +8,18 @@ import { TodayAppointments } from "@/components/app/dashboard/clinic/today-appoi
 import { CopyButton } from "@/components/app/dashboard/copy-button";
 import { StatisticsWrapper } from "@/components/app/dashboard/stats-wrapper";
 import { availabilityApi } from "@/lib/api/availability";
+import { serverlessBookingApi } from "@/lib/api/booking/serverless";
 import { clinicApi } from "@/lib/api/clinic";
 import type { BookingUsage } from "@/lib/api/clinic/types";
+import { serverlessClinicsApi } from "@/lib/api/clinics/serverless";
 import { doctorsApi } from "@/lib/api/doctors";
 import { ApiError } from "@/lib/api/errors";
 import { userMembershipsApi } from "@/lib/api/memberships";
+import { serverlessMembershipsApi } from "@/lib/api/memberships/serverless";
 import { usersApi } from "@/lib/api/user";
+import { decodeSegment } from "@/lib/auth/load-workspace";
+import { getMe } from "@/lib/auth/me";
+import { isServerlessBackend } from "@/lib/backend";
 import { MembershipRole } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Inicio" };
@@ -34,7 +40,33 @@ interface FirstStepsData {
   canEditSpecialties: boolean;
 }
 
-const loadMembership = cache(userMembershipsApi.getMembershipForResource);
+/**
+ * La membership y, si atiende en la sede, su id de médico: el perfil de médico
+ * con el api viejo, y su usuario con `serverless`, que es como el portal
+ * identifica al médico (docs/features/inicio-sede-uso-mes/plan.md, D-1 y D-3).
+ */
+const loadMembership = cache(async (clinicId: string) => {
+  if (!isServerlessBackend()) {
+    const membership =
+      await userMembershipsApi.getMembershipForResource(clinicId);
+    const doctorId =
+      membership.resourceType === "CLINIC" ? membership.doctorProfileId : null;
+    return { membership, doctorId };
+  }
+  // La misma lectura que el guard del layout, compartida en el render. Si el
+  // guard dejó pasar, existe.
+  const id = decodeSegment(clinicId);
+  const found = id ? await serverlessMembershipsApi.forResource(id) : null;
+  if (!found) throw new Error("Sin membership en la sede");
+  const doctorId = found.attends ? ((await getMe())?.id ?? null) : null;
+  return { membership: found.membership, doctorId };
+});
+
+/**
+ * El id de la sede como lo guarda el backend: el segmento llega codificado, y
+ * el cliente serverless lo vuelve a codificar al armar la ruta.
+ */
+const segmentId = (clinicId: string) => decodeSegment(clinicId) ?? clinicId;
 
 function logBookingSetupFailure(clinicId: string, error: unknown) {
   console.error("[clinic-dashboard] booking setup unavailable", {
@@ -46,7 +78,9 @@ function logBookingSetupFailure(clinicId: string, error: unknown) {
 
 async function loadDoctors(clinicId: string) {
   try {
-    return await doctorsApi.getDoctorsByResourceId(clinicId);
+    return isServerlessBackend()
+      ? (await serverlessBookingApi.clinic(segmentId(clinicId))).doctors
+      : await doctorsApi.getDoctorsByResourceId(clinicId);
   } catch (error) {
     logBookingSetupFailure(clinicId, error);
     return null;
@@ -55,7 +89,9 @@ async function loadDoctors(clinicId: string) {
 
 async function loadBookingStatus(clinicId: string) {
   try {
-    return await clinicApi.getBookingStatus(clinicId);
+    return isServerlessBackend()
+      ? await serverlessBookingApi.status(segmentId(clinicId))
+      : await clinicApi.getBookingStatus(clinicId);
   } catch (error) {
     logBookingSetupFailure(clinicId, error);
     return null;
@@ -66,9 +102,11 @@ async function loadBookingUsage(
   clinicId: string,
 ): Promise<BookingUsage | null> {
   try {
-    const membership = await loadMembership(clinicId);
+    const { membership } = await loadMembership(clinicId);
     if (membership.role !== MembershipRole.ADMIN) return null;
-    return await clinicApi.getBookingUsage(clinicId);
+    return isServerlessBackend()
+      ? await serverlessClinicsApi.bookingUsage(segmentId(clinicId))
+      : await clinicApi.getBookingUsage(clinicId);
   } catch (error) {
     logBookingSetupFailure(clinicId, error);
     return null;
@@ -117,6 +155,7 @@ function CopyLinkOnly({
           usage={usage}
           clinicId={clinicId}
           isClinicBookable={false}
+          canEditPatientContact={!isServerlessBackend()}
         />
       )}
     </div>
@@ -128,21 +167,25 @@ async function BookingSetup({
   clinicId,
   bookingUsage,
 }: BookingSetupProps) {
-  const [membership, doctors, bookingStatus, usage] = await Promise.all([
-    loadMembership(clinicId),
-    loadDoctors(clinicId),
-    loadBookingStatus(clinicId),
-    bookingUsage,
-  ]);
+  const [{ membership, doctorId }, doctors, bookingStatus, usage] =
+    await Promise.all([
+      loadMembership(clinicId),
+      loadDoctors(clinicId),
+      loadBookingStatus(clinicId),
+      bookingUsage,
+    ]);
   if (!doctors) return <CopyLinkOnly clinicId={clinicId} usage={usage} />;
 
-  const doctorProfileId =
-    membership.resourceType === "CLINIC" ? membership.doctorProfileId : null;
-  const isAttending = doctorProfileId !== null;
+  const isAttending = doctorId !== null;
   const isListed = doctors.some(
-    (doctor) => doctor.doctorProfileId === doctorProfileId,
+    (doctor) => doctor.doctorProfileId === doctorId,
   );
   const needsFirstSteps = isAttending && !isListed;
+  // La guía necesita las especialidades del médico en la sede, que el backend
+  // nuevo todavía no lee: se ve el respaldo de hoy (D-4).
+  if (needsFirstSteps && isServerlessBackend()) {
+    return <CopyLinkOnly clinicId={clinicId} usage={usage} />;
+  }
   const firstSteps = needsFirstSteps ? await loadFirstSteps(clinicId) : null;
   if (needsFirstSteps && !firstSteps) {
     return <CopyLinkOnly clinicId={clinicId} usage={usage} />;
@@ -180,6 +223,7 @@ async function BookingSetup({
           usage={usage}
           clinicId={clinicId}
           isClinicBookable={isClinicBookable}
+          canEditPatientContact={!isServerlessBackend()}
         />
       )}
     </div>
@@ -189,6 +233,7 @@ async function BookingSetup({
 export default async function ClinicDashboardPage({ params }: Props) {
   const { accountId, clinicId } = await params;
   const bookingUsage = loadBookingUsage(clinicId);
+  const serverless = isServerlessBackend();
 
   return (
     <div>
@@ -201,10 +246,13 @@ export default async function ClinicDashboardPage({ params }: Props) {
           />
         }
       >
-        <ClinicStats resourceId={clinicId} bookingUsage={bookingUsage} />
+        {/* Las métricas y las citas de hoy llegan con sus bloques (D-4). */}
+        {!serverless && (
+          <ClinicStats resourceId={clinicId} bookingUsage={bookingUsage} />
+        )}
       </StatisticsWrapper>
 
-      <TodayAppointments resourceId={clinicId} />
+      {!serverless && <TodayAppointments resourceId={clinicId} />}
     </div>
   );
 }
