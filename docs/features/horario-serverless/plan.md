@@ -45,12 +45,13 @@
 - Guardar el horario vacío muestra «Agrega al menos un horario.» sin llamar al
   backend.
 - **Cambia respecto de hoy:** el api viejo lo permite, y el médico desaparece
-  del link. Con el backend nuevo, quien quiera dejar de recibir reservas
-  tendrá que esperar a que exista quitar el horario (fuera de alcance).
+  del link. Decidido por el humano el 13 de diciembre de 2026: con el backend
+  nuevo no se vacía un horario; cómo dejar de recibir reservas se decide
+  después.
 
 ## Fuera de alcance
 
-- Quitar todo el horario en backend-infra.
+- Vaciar el horario o dejar de recibir reservas en backend-infra.
 - Las especialidades del médico y la guía de primeros pasos.
 
 ## Partes
