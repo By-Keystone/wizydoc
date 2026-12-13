@@ -12,3 +12,5 @@ export const RESERVE_APPOINTMENT_FAILED =
   "No pudimos reservar tu cita. Intenta de nuevo.";
 export const MISSED_BOOKING_FAILED =
   "No pudimos registrar la visita. Intenta de nuevo.";
+export const BOOKING_USAGE_FAILED =
+  "No pudimos cargar el uso de citas del mes. Intenta de nuevo.";

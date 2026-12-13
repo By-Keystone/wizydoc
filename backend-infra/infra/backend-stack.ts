@@ -86,6 +86,12 @@ const RECORD_MISSED_BOOKING_ACCESS: TableAccess = {
   "dynamodb:Query": ["MISSED_BOOKINGS#*"],
   "dynamodb:PutItem": ["MISSED_BOOKINGS#*"],
 };
+// La tarjeta de uso de Inicio de la sede: el plan, las reservas del mes y las
+// reservas perdidas del mes de la cuenta.
+const BOOKING_USAGE_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*", "BOOKINGS#*"],
+  "dynamodb:Query": ["MISSED_BOOKINGS#*"],
+};
 const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
   "dynamodb:UpdateItem": ["EMAIL_SEND_ATTEMPTS#*"],
@@ -709,6 +715,25 @@ export class BackendStack extends Stack {
       getScheduleFunction,
       schedulePolicy,
       GET_SCHEDULE_ACCESS,
+    );
+
+    // Sólo el administrador de la sede o de su organización
+    // (docs/spec/clinic-booking-usage).
+    const getBookingUsageFunction = this.subdomainFunction(
+      "appointments",
+      "GetBookingUsageFunction",
+      "get-booking-usage",
+      "Returns the account's monthly bookings and missed bookings for a clinic home.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/booking-usage",
+      "GET",
+      getBookingUsageFunction,
+      { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
+      BOOKING_USAGE_ACCESS,
     );
 
     apiGateway.api.root

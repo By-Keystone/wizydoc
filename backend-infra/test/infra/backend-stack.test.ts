@@ -122,7 +122,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario del médico y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario del médico, el uso del mes de la sede y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -147,6 +147,7 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/booking/clinics/{clinicId}",
       "/api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
       "/api/booking/clinics/{clinicId}/status",
+      "/api/clinics/{resourceId}/booking-usage",
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/me",
       "/api/organizations",
@@ -224,6 +225,12 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
         : {}),
     });
   }
+  // El uso del mes de la sede: la policy (sesión y sede) más el plan, las
+  // reservas del mes y las reservas perdidas de la cuenta.
+  assert.deepEqual(accessByAction(template, "GetBookingUsageFunction"), {
+    "dynamodb:Query": ["USER#*", "MISSED_BOOKINGS#*"],
+    "dynamodb:GetItem": ["CLINIC#*", "ACCOUNT#*", "BOOKINGS#*"],
+  });
   assert.deepEqual(accessByAction(template, "ListOrganizationsFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["ORG#*"],
@@ -539,6 +546,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "RecordMissedBookingFunction",
     "SaveScheduleFunction",
     "GetScheduleFunction",
+    "GetBookingUsageFunction",
     "CompleteOnboardingFunction",
   ]) {
     const properties = functionProperties(template, functionName);

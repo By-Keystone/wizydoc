@@ -27,3 +27,11 @@ export const NEXT_PLAN: Record<AccountPlan, AccountPlan | null> = {
   CLINICA: "RED",
   RED: null,
 };
+
+/** El 1 del mes siguiente, `AAAA-MM-DD`: cuando vuelve a contar desde cero. */
+export const renewalDayOf = (month: string): string => {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return monthNumber === 12
+    ? `${year + 1}-01-01`
+    : `${year}-${String(monthNumber + 1).padStart(2, "0")}-01`;
+};

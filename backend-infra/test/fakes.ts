@@ -26,7 +26,7 @@ import type {
   IAppointmentEmails,
 } from "../src/subdomains/appointments/application/ports/appointment-emails.port";
 import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
-import { toWallTime, type WallTime } from "../src/clinic-time";
+import { clinicMonthOf, toWallTime, type WallTime } from "../src/clinic-time";
 import type {
   IMissedBookings,
   MissedBookingOutcome,
@@ -1033,6 +1033,13 @@ export class InMemoryMissedBookings implements IMissedBookings {
 
   async countForClinicOn(accountId: string, clinicId: string, at: Date) {
     return this.sameDay(accountId, clinicId, at).length;
+  }
+
+  async countForAccountIn(accountId: string, month: string) {
+    return this.recorded.filter(
+      (missed) =>
+        missed.accountId === accountId && clinicMonthOf(missed.at) === month,
+    ).length;
   }
 
   async record({
