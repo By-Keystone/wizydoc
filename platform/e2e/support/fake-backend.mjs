@@ -44,6 +44,10 @@ const BOOKING_PATIENT_CONTACT = "+51987654321";
 const REJECTED_PATIENT_NAME = "Rechazado";
 const REJECTED_PATIENT_MESSAGE = "Revisa tu fecha de nacimiento";
 const closedBookingClinics = new Set();
+// Inicio de la sede: con `medico` en el correo, el dueño entra a su sede como
+// médico sin `ADMIN`; con `tope`, su cuenta llegó al tope del mes.
+const isClinicDoctorOnly = (email) => email.includes("medico");
+const reachedCap = (email) => email.includes("tope");
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
 
 // Como `normalizeOrganizationName` de backend-infra, sin el caso de la ñ: no
@@ -395,14 +399,16 @@ const server = createServer(async (request, response) => {
           {
             id: `org-${sessionEmail}`,
             name: ONBOARDING_ORGANIZATION_NAME,
-            role: "ADMIN",
+            // Con `medico`, el médico invitado sólo a la sede.
+            role: isClinicDoctorOnly(sessionEmail) ? null : "ADMIN",
             clinics: [
               {
                 id: `clinic-${sessionEmail}`,
                 name: ONBOARDING_CLINIC_NAME,
                 address: addressByEmail.get(sessionEmail) ?? "",
-                role: "ADMIN",
-                accessVia: "INHERITED_FROM_ORG",
+                ...(isClinicDoctorOnly(sessionEmail)
+                  ? { role: "DOCTOR", accessVia: "DIRECT" }
+                  : { role: "ADMIN", accessVia: "INHERITED_FROM_ORG" }),
                 attends: true,
               },
             ],
@@ -577,6 +583,40 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, issueTokens(email));
   }
 
+  // El uso del mes de Inicio de la sede (docs/features/inicio-sede-uso-mes):
+  // 8 de 10 en Gratis; con `tope` en el correo, 10 de 10 y 3 reservas
+  // perdidas. Como la policy, sólo para el `ADMIN` de su sede.
+  const usagePath = /^\/api\/clinics\/([^/]+)\/booking-usage$/.exec(
+    url.pathname,
+  );
+  if (request.method === "GET" && usagePath) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (decodeURIComponent(usagePath[1]) !== `clinic-${sessionEmail}`) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    if (isClinicDoctorOnly(sessionEmail)) {
+      return sendJson(response, 403, {
+        message: "No tienes permiso para hacer esto.",
+      });
+    }
+    const atCap = reachedCap(sessionEmail);
+    return sendJson(response, 200, {
+      plan: "FREE",
+      monthlyCap: 10,
+      month: "2026-12",
+      renewsOn: "2027-01-01",
+      bookedThisMonth: atCap ? 10 : 8,
+      missedThisMonth: atCap ? 3 : 0,
+      nextPlan: { plan: "CONSULTORIO", monthlyCap: 150 },
+      patientContact: null,
+    });
+  }
+
   // El portal de reservas (docs/features/portal-reservas-serverless/plan.md).
   // El id de la sede elige el caso: `cerrada-*` tiene el link cerrado,
   // `tope-*` lo cierra al reservar y `sinmedicos-*` no tiene médicos. Los
@@ -596,8 +636,15 @@ const server = createServer(async (request, response) => {
       method: request.method,
       body,
     });
+    // La sede del onboarding (`clinic-<correo>`): su dueño aparece en el link
+    // si guardó su horario, y el link está cerrado si el correo dice `tope`.
+    const ownerEmail = clinicId.startsWith("clinic-")
+      ? clinicId.slice("clinic-".length)
+      : null;
     const isClosed =
-      clinicId.startsWith("cerrada-") || closedBookingClinics.has(clinicId);
+      clinicId.startsWith("cerrada-") ||
+      closedBookingClinics.has(clinicId) ||
+      Boolean(ownerEmail && reachedCap(ownerEmail));
 
     if (request.method === "GET" && route === "") {
       return sendJson(response, 200, {
@@ -606,13 +653,27 @@ const server = createServer(async (request, response) => {
           name: "Sede Miraflores",
           address: "Av. Larco 123",
         },
-        doctors: clinicId.startsWith("sinmedicos-") ? [] : BOOKING_DOCTORS,
+        doctors: ownerEmail
+          ? scheduleByEmail.has(ownerEmail)
+            ? [
+                {
+                  id: `user-${ownerEmail}`,
+                  displayName: "Dra. Dueña",
+                  specialties: ["Pediatría"],
+                },
+              ]
+            : []
+          : clinicId.startsWith("sinmedicos-")
+            ? []
+            : BOOKING_DOCTORS,
       });
     }
     if (request.method === "GET" && route === "/status") {
       return sendJson(response, 200, {
         isAcceptingBookings: !isClosed,
-        patientContact: isClosed ? BOOKING_PATIENT_CONTACT : null,
+        // La sede del onboarding no tiene contacto, como en el uso del mes.
+        patientContact:
+          isClosed && !ownerEmail ? BOOKING_PATIENT_CONTACT : null,
       });
     }
     if (request.method === "GET" && route.endsWith("/slots")) {

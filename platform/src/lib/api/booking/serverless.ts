@@ -2,7 +2,7 @@ import "server-only";
 
 import type { CreateAppointmentInput } from "@/lib/api/appointments/types";
 import { backendFetch } from "@/lib/api/backend/fetch";
-import { ApiError } from "@/lib/api/errors";
+import { pathSegment } from "@/lib/api/backend/segment";
 import type { BookingStatus, ClinicLocation } from "@/lib/api/clinic/types";
 import type { DoctorSlots } from "@/lib/api/doctor-profile/types";
 import type { ClinicDoctor } from "@/lib/api/doctors/types";
@@ -29,14 +29,7 @@ const statusSchema = z.object({
   patientContact: z.string().nullable(),
 });
 
-// `encodeURIComponent` deja `.` y `..`, y `fetch` los resolvería como
-// segmentos de la ruta: un id así no es de ninguna sede ni médico.
-const segment = (id: string) => {
-  if (id === "." || id === "..") {
-    throw new ApiError(404, "No encontramos este consultorio.");
-  }
-  return encodeURIComponent(id);
-};
+const segment = pathSegment;
 const clinicPath = (clinicId: string) =>
   `/api/booking/clinics/${segment(clinicId)}`;
 
