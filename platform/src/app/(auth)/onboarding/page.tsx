@@ -12,6 +12,7 @@ import { onboardingClinicId } from "@/lib/onboarding/finish";
 import { LOAD_CLINIC_ERROR } from "@/lib/onboarding/messages";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { serverlessSpecialtiesApi } from "@/lib/api/specialties/serverless";
 import { ClinicStep } from "./steps/clinic-step";
 import { PersonalDataStep } from "./steps/personal-data-step";
 import { PlanStep } from "./steps/plan-step";
@@ -90,6 +91,16 @@ export default async function OnboardingPage({
     // Con `serverless` toda persona tiene cuenta desde el registro; el
     // `accountId` sólo falta con el api, que nunca llega aquí.
     if (me.onboardingStep === "CLINIC" && me.accountId) {
+      // Sin la lista no se puede elegir la especialidad: el paso lo dice en
+      // lugar del campo (D-1 de docs/features/especialidades-serverless).
+      const specialties = await serverlessSpecialtiesApi
+        .list()
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 401) {
+            redirect("/login");
+          }
+          return null;
+        });
       return (
         <OnboardingStepCard
           step={3}
@@ -99,6 +110,7 @@ export default async function OnboardingPage({
         >
           <ClinicStep
             accountId={me.accountId}
+            specialties={specialties}
             suggestedName={suggestedClinicName(
               me.treatment,
               me.name,

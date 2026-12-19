@@ -25,9 +25,11 @@ export const clinicSchema = z.object({
     "Escribe la dirección de tu consultorio.",
     "La dirección no puede tener más de 200 caracteres.",
   ),
+  // Se elige de la lista fija (docs/features/especialidades-serverless,
+  // D-1); que sea de la lista lo revisa backend-infra.
   specialty: requiredText(
     MAX_SPECIALTY_LENGTH,
-    "Escribe tu especialidad.",
+    "Elige tu especialidad.",
     "La especialidad no puede tener más de 100 caracteres.",
   ),
 });

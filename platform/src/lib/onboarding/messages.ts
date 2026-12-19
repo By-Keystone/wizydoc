@@ -17,3 +17,5 @@ export const FINISH_ONBOARDING_ERROR =
   "No pudimos terminar la configuración. Intenta de nuevo.";
 export const EMPTY_SCHEDULE_ERROR =
   "Agrega al menos un horario, o elige «Lo hago después».";
+export const SPECIALTIES_LOAD_ERROR =
+  "No pudimos cargar las especialidades. Intenta de nuevo.";

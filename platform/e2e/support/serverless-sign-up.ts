@@ -67,7 +67,9 @@ export async function reachScheduleStepServerless(
 ) {
   await reachClinicStepServerless(page, email);
   await page.getByLabel("Dirección", { exact: true }).fill(address);
-  await page.getByLabel("Tu especialidad", { exact: true }).fill("Pediatría");
+  await page
+    .getByLabel("Tu especialidad", { exact: true })
+    .selectOption("Pediatría");
   await page.getByRole("button", { name: "Crear mi consultorio" }).click();
   await page.getByText("Paso 4 de 4").waitFor();
 }
