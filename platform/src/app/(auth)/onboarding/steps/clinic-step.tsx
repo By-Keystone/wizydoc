@@ -1,12 +1,15 @@
 "use client";
 
-import { Input } from "@/components/common/form";
+import { Input, Select } from "@/components/common/form";
 import { Button } from "@/components/ui/button";
 import { useFocusFirstInvalid } from "@/hooks/useFocusFirstInvalid";
 import { createClinicAction } from "@/lib/actions/onboarding/create-clinic.action";
 import { type FieldErrors, fieldError } from "@/lib/actions/types";
 import type { ClinicFields } from "@/lib/onboarding/clinic";
-import { CREATE_CLINIC_ERROR } from "@/lib/onboarding/messages";
+import {
+  CREATE_CLINIC_ERROR,
+  SPECIALTIES_LOAD_ERROR,
+} from "@/lib/onboarding/messages";
 import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { unstable_rethrow, useRouter } from "next/navigation";
@@ -55,10 +58,15 @@ interface Props {
   accountId: string;
   /** El nombre sugerido con los datos guardados (D-13); vacío si no hay. */
   suggestedName: string;
+  /**
+   * La lista fija de especialidades; `null` si no cargó
+   * (docs/features/especialidades-serverless/plan.md, D-1).
+   */
+  specialties: string[] | null;
 }
 
 /** Paso 3 del onboarding (D-12 a D-16 de docs/features/onboarding-por-pasos/plan.md). */
-export function ClinicStep({ accountId, suggestedName }: Props) {
+export function ClinicStep({ accountId, suggestedName, specialties }: Props) {
   const key = draftKey(accountId);
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -84,7 +92,12 @@ export function ClinicStep({ accountId, suggestedName }: Props) {
     };
     for (const field of FIELDS) {
       const input = form.elements.namedItem(field);
-      if (input instanceof HTMLInputElement) input.value = values[field];
+      if (
+        input instanceof HTMLInputElement ||
+        input instanceof HTMLSelectElement
+      ) {
+        input.value = values[field];
+      }
     }
   }, [key, suggestedName]);
 
@@ -96,7 +109,10 @@ export function ClinicStep({ accountId, suggestedName }: Props) {
     writeDraft(key, {
       name: String(data.get("name") ?? ""),
       address: String(data.get("address") ?? ""),
-      specialty: String(data.get("specialty") ?? ""),
+      // Sin la lista no hay campo: se conserva la que ya estaba elegida.
+      specialty: specialties
+        ? String(data.get("specialty") ?? "")
+        : (readDraft(key)?.specialty ?? ""),
       suggestion: suggestedName,
     });
   }
@@ -151,13 +167,31 @@ export function ClinicStep({ accountId, suggestedName }: Props) {
         placeholder="Av. José Larco 812, of. 304, Miraflores"
         error={fieldError(fieldErrors, "address")}
       />
-      <Input
-        label="Tu especialidad"
-        name="specialty"
-        autoComplete="off"
-        placeholder="Dermatología"
-        error={fieldError(fieldErrors, "specialty")}
-      />
+      {specialties ? (
+        <Select
+          label="Tu especialidad"
+          name="specialty"
+          defaultValue=""
+          error={fieldError(fieldErrors, "specialty")}
+          options={[
+            { label: "Elige tu especialidad", value: "" },
+            ...specialties.map((name) => ({ label: name, value: name })),
+          ]}
+        />
+      ) : (
+        <div
+          role="alert"
+          className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700"
+        >
+          <p>{SPECIALTIES_LOAD_ERROR}</p>
+          <Link
+            href="/onboarding"
+            className="mt-1 inline-block font-medium underline"
+          >
+            Intentar de nuevo
+          </Link>
+        </div>
+      )}
 
       {submitError && (
         <p
@@ -169,7 +203,11 @@ export function ClinicStep({ accountId, suggestedName }: Props) {
       )}
 
       <div className="flex flex-col gap-2">
-        <Button type="submit" className="w-full" disabled={isPending}>
+        <Button
+          type="submit"
+          className="w-full"
+          disabled={isPending || !specialties}
+        >
           {isPending ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />

@@ -24,8 +24,18 @@ const emailsThatFinished = new Set();
 // «Tu consultorio» con esta dirección hace fallar el guardado del horario.
 const FAILING_SCHEDULE_ADDRESS = "FallaHorario";
 const addressByEmail = new Map();
-// «Tu consultorio» con esta especialidad responde 500.
-const FAILING_SPECIALTY = "Falla";
+// «Tu consultorio» con esta dirección responde 500 (la especialidad se elige
+// de la lista).
+const FAILING_CLINIC_ADDRESS = "FallaConsultorio";
+// La lista fija de especialidades (un extracto); con `sinlista` en el correo,
+// no carga.
+const SPECIALTIES = [
+  "Cardiología",
+  "Dermatología",
+  "Ginecología y obstetricia",
+  "Medicina general",
+  "Pediatría",
+];
 // Quien guardó este nombre en «Tus datos» recibe 500 al guardar el plan.
 const FAILING_PLAN_GIVEN_NAME = "FallaPlan";
 // Las organizaciones vacías de «Crear organización», por correo.
@@ -324,6 +334,19 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, { plan: body.plan });
   }
 
+  if (request.method === "GET" && url.pathname === "/api/specialties") {
+    const email = emailByIdToken.get(request.headers.authorization ?? "");
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (email.includes("sinlista")) {
+      return sendJson(response, 500, {
+        message: "No pudimos cargar las especialidades. Intenta de nuevo.",
+      });
+    }
+    return sendJson(response, 200, { specialties: SPECIALTIES });
+  }
+
   if (request.method === "POST" && url.pathname === "/api/organizations") {
     const email = emailByIdToken.get(request.headers.authorization ?? "");
     const body = await readBody(request);
@@ -331,7 +354,7 @@ const server = createServer(async (request, response) => {
     if (!email) {
       return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
     }
-    if (body.specialty === FAILING_SPECIALTY) {
+    if (body.address === FAILING_CLINIC_ADDRESS) {
       return sendJson(response, 500, {
         message: "No pudimos crear tu consultorio. Intenta de nuevo.",
       });

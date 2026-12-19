@@ -60,7 +60,7 @@ test("con los tres campos, «Crear mi consultorio» crea la organización y llev
   await reachClinicStepServerless(page, email);
 
   await addressField(page).fill("Av. José Larco 812, Miraflores");
-  await specialtyField(page).fill("Dermatología");
+  await specialtyField(page).selectOption("Dermatología");
   await createButton(page).click();
 
   await expect(
@@ -88,7 +88,7 @@ test("sin dirección o sin especialidad muestra el mensaje bajo el campo, no lla
   await expect(
     page.getByText("Escribe la dirección de tu consultorio."),
   ).toBeVisible();
-  await expect(page.getByText("Escribe tu especialidad.")).toBeVisible();
+  await expect(page.getByText("Elige tu especialidad.")).toBeVisible();
   await expect(addressField(page)).toBeFocused();
   await expect(nameField(page)).toHaveValue("Mi consultorio");
   expect(await clinicRequestsFor(request, email)).toEqual([]);
@@ -99,12 +99,12 @@ test("si el backend falla, muestra el error y conserva lo escrito", async ({
 }) => {
   await reachClinicStepServerless(page, uniqueEmail("consulfalla"));
 
-  await addressField(page).fill("Av. Arequipa 123");
-  await specialtyField(page).fill("Falla");
+  await addressField(page).fill("FallaConsultorio");
+  await specialtyField(page).selectOption("Pediatría");
   await createButton(page).click();
 
   await expect(page.getByText(CLINIC_ERROR)).toBeVisible();
-  await expect(addressField(page)).toHaveValue("Av. Arequipa 123");
+  await expect(addressField(page)).toHaveValue("FallaConsultorio");
   await expect(page.getByText("Paso 3 de 4")).toBeVisible();
 });
 
@@ -114,7 +114,7 @@ test("«Atrás» lleva a «Tu plan» y, al continuar, vuelve a «Tu consultorio�
   await reachClinicStepServerless(page, uniqueEmail("consulatras"));
   await nameField(page).fill("Clínica Larco");
   await addressField(page).fill("Av. José Larco 812");
-  await specialtyField(page).fill("Pediatría");
+  await specialtyField(page).selectOption("Pediatría");
 
   await page.getByRole("link", { name: "Atrás" }).click();
   await expect(page.getByRole("heading", { name: "Tu plan" })).toBeVisible();
@@ -139,4 +139,34 @@ test("si cambia su nombre en «Tus datos» sin haber editado la sugerencia, la s
 
   await expect(nameField(page)).toHaveValue("Consultorio de Lucía Pérez");
   await expect(addressField(page)).toHaveValue("Av. José Larco 812");
+});
+
+test("«Tu consultorio» muestra las especialidades de la lista, sin elegir ninguna", async ({
+  page,
+}) => {
+  await reachClinicStepServerless(page, uniqueEmail("consullista"));
+
+  await expect(specialtyField(page).locator("option")).toHaveText([
+    "Elige tu especialidad",
+    "Cardiología",
+    "Dermatología",
+    "Ginecología y obstetricia",
+    "Medicina general",
+    "Pediatría",
+  ]);
+  await expect(specialtyField(page)).toHaveValue("");
+});
+
+test("si la lista de especialidades no carga, lo dice y no deja crear el consultorio", async ({
+  page,
+}) => {
+  await reachClinicStepServerless(page, uniqueEmail("consulsinlista"));
+
+  await expect(
+    page.getByText("No pudimos cargar las especialidades. Intenta de nuevo."),
+  ).toBeVisible();
+  await expect(createButton(page)).toBeDisabled();
+  await expect(
+    page.getByRole("link", { name: "Intentar de nuevo" }),
+  ).toHaveAttribute("href", "/onboarding");
 });
