@@ -140,3 +140,57 @@ test("si Cognito no devuelve el sub, falla en vez de tratarlo como un correo exi
     /no devolvió el sub/,
   );
 });
+
+test("cambia la contraseña con AdminSetUserPassword como definitiva, por el sub", async () => {
+  const { client, sent } = cognitoClient({});
+
+  await new CognitoIdentityProvider(client, USER_POOL_ID).setPassword(
+    COGNITO_SUB,
+    "una-clave-nueva",
+  );
+
+  assert.deepEqual(sent, [
+    {
+      name: "AdminSetUserPasswordCommand",
+      input: {
+        UserPoolId: USER_POOL_ID,
+        Username: COGNITO_SUB,
+        Password: "una-clave-nueva",
+        Permanent: true,
+      },
+    },
+  ]);
+});
+
+test("cierra todas las sesiones con AdminUserGlobalSignOut, por el sub", async () => {
+  const { client, sent } = cognitoClient({});
+
+  await new CognitoIdentityProvider(client, USER_POOL_ID).signOutEverywhere(
+    COGNITO_SUB,
+  );
+
+  assert.deepEqual(sent, [
+    {
+      name: "AdminUserGlobalSignOutCommand",
+      input: { UserPoolId: USER_POOL_ID, Username: COGNITO_SUB },
+    },
+  ]);
+});
+
+test("si Cognito rechaza la contraseña nueva, el error sube y no se borra el usuario", async () => {
+  const { client, sent } = cognitoClient({
+    AdminSetUserPasswordCommand: new InvalidPasswordException({
+      message: "Password does not conform to policy",
+      $metadata: {},
+    }),
+  });
+
+  await assert.rejects(
+    new CognitoIdentityProvider(client, USER_POOL_ID).setPassword(
+      COGNITO_SUB,
+      "una-clave-nueva",
+    ),
+    InvalidPasswordException,
+  );
+  assert.ok(!sent.some(({ name }) => name === "AdminDeleteUserCommand"));
+});

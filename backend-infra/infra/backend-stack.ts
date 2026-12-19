@@ -546,6 +546,36 @@ export class BackendStack extends Stack {
       UPDATE_PROFILE_ACCESS,
     );
 
+    // Cambiar la contraseña desde «Mi perfil» (docs/spec/change-password):
+    // sólo Cognito, sin tabla más allá de la policy.
+    const changePasswordFunction = this.subdomainFunction(
+      "users",
+      "ChangePasswordFunction",
+      "change-password",
+      "Changes the signed-in user's password, signs them out everywhere and returns a new session.",
+      {
+        TABLE_NAME: database.table.tableName,
+        USER_POOL_ID: authentication.userPool.userPoolId,
+        PLATFORM_CLIENT_ID: authentication.platformClient.userPoolClientId,
+      },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/users/me/password",
+      "POST",
+      changePasswordFunction,
+      {},
+      {},
+    );
+    authentication.userPool.grant(
+      changePasswordFunction,
+      "cognito-idp:AdminInitiateAuth",
+      "cognito-idp:AdminSetUserPassword",
+      "cognito-idp:AdminUserGlobalSignOut",
+      "cognito-idp:DescribeUserPoolClient",
+    );
+
     const completeOnboardingFunction = this.subdomainFunction(
       "users",
       "CompleteOnboardingFunction",
