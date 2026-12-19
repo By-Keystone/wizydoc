@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import type { ChangePasswordResult } from "@/lib/actions/user/change-password.action";
 import { authClient } from "@/lib/auth/client";
 import { toast } from "@/lib/toast";
 import { useRouter } from "next/navigation";
@@ -18,7 +19,22 @@ interface Errors {
   next?: string;
 }
 
-export function PasswordCard() {
+interface PasswordCardProps {
+  /** Con `BACKEND=serverless`, la server action en lugar de Better Auth. */
+  changePasswordAction?: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<ChangePasswordResult>;
+}
+
+const SUCCESS_MESSAGE =
+  "Cambiaste tu contraseña. Cerramos tu sesión en tus otros dispositivos.";
+const TOO_MANY_ATTEMPTS_MESSAGE =
+  "Hiciste varios intentos seguidos. Espera un minuto y vuelve a intentarlo.";
+const WRONG_CURRENT_PASSWORD_MESSAGE = "La contraseña actual no es correcta.";
+const FAILED_MESSAGE = "No pudimos cambiar tu contraseña. Vuelve a intentarlo.";
+
+export function PasswordCard({ changePasswordAction }: PasswordCardProps = {}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -66,6 +82,32 @@ export function PasswordCard() {
 
     setPending(true);
     try {
+      if (changePasswordAction) {
+        const result = await changePasswordAction(currentPassword, newPassword);
+        switch (result.kind) {
+          case "changed":
+            close();
+            toast.success(SUCCESS_MESSAGE);
+            break;
+          case "wrong-current-password":
+            setErrors({ current: WRONG_CURRENT_PASSWORD_MESSAGE });
+            break;
+          case "invalid-new-password":
+            setErrors({ next: result.message });
+            break;
+          case "signed-out":
+            router.push("/login");
+            break;
+          case "too-many-attempts":
+            toast.error(TOO_MANY_ATTEMPTS_MESSAGE);
+            break;
+          case "failed":
+            toast.error(result.message);
+            break;
+        }
+        return;
+      }
+
       const { error } = await authClient.changePassword({
         currentPassword,
         newPassword,
@@ -74,16 +116,14 @@ export function PasswordCard() {
 
       if (!error) {
         close();
-        toast.success(
-          "Cambiaste tu contraseña. Cerramos tu sesión en tus otros dispositivos.",
-        );
+        toast.success(SUCCESS_MESSAGE);
         return;
       }
 
       if (error.status === UNAUTHORIZED) {
         router.push("/login");
       } else if (error.code === "INVALID_PASSWORD") {
-        setErrors({ current: "La contraseña actual no es correcta." });
+        setErrors({ current: WRONG_CURRENT_PASSWORD_MESSAGE });
       } else if (error.code === "PASSWORD_TOO_SHORT") {
         setErrors({
           next: "Tu contraseña nueva debe tener al menos 8 caracteres.",
@@ -93,14 +133,12 @@ export function PasswordCard() {
           next: "Tu contraseña nueva puede tener hasta 128 caracteres.",
         });
       } else if (error.status === TOO_MANY_REQUESTS) {
-        toast.error(
-          "Hiciste varios intentos seguidos. Espera un minuto y vuelve a intentarlo.",
-        );
+        toast.error(TOO_MANY_ATTEMPTS_MESSAGE);
       } else {
-        toast.error("No pudimos cambiar tu contraseña. Vuelve a intentarlo.");
+        toast.error(FAILED_MESSAGE);
       }
     } catch {
-      toast.error("No pudimos cambiar tu contraseña. Vuelve a intentarlo.");
+      toast.error(FAILED_MESSAGE);
     } finally {
       setPending(false);
     }

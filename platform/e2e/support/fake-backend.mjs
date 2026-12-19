@@ -314,6 +314,32 @@ const server = createServer(async (request, response) => {
     return sendJson(response, 200, body);
   }
 
+  // Como backend-infra: cierra todas las sesiones de la cuenta y entrega una
+  // nueva. Si platform no guarda la nueva, la próxima página va al login.
+  if (request.method === "POST" && url.pathname === "/api/users/me/password") {
+    const email = emailByIdToken.get(request.headers.authorization ?? "");
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: email ?? "", body });
+    if (!email) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (passwordByEmail.get(email) !== body.currentPassword) {
+      return sendJson(response, 400, {
+        message: "La contraseña actual no es correcta.",
+        code: "WRONG_CURRENT_PASSWORD",
+      });
+    }
+    passwordByEmail.set(email, body.newPassword);
+    for (const tokens of [emailByIdToken, emailByRefreshToken]) {
+      for (const [token, owner] of tokens) {
+        if (owner === email) tokens.delete(token);
+      }
+    }
+    const session = { ...issueTokens(email), refreshToken: newToken() };
+    emailByRefreshToken.set(session.refreshToken, email);
+    return sendJson(response, 200, session);
+  }
+
   if (
     request.method === "PUT" &&
     url.pathname === "/api/accounts/me/subscription"

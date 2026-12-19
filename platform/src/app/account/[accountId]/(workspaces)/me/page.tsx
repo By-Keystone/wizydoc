@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { MyProfile } from "@/components/profile/my-profile";
-import { isServerlessBackend } from "@/lib/backend";
 import { loadMyProfile } from "@/lib/profile/load-my-profile";
 import { switchWorkspacePath } from "@/lib/auth/workspace-paths";
 
@@ -20,7 +19,6 @@ export default async function MyProfilePage({ params }: Props) {
         profile={profile}
         accountId={accountId}
         backHref={switchWorkspacePath(accountId)}
-        canChangePassword={!isServerlessBackend()}
       />
     </div>
   );

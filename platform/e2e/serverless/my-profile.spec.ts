@@ -1,5 +1,9 @@
-import type { Page } from "@playwright/test";
-import { reachScheduleStepServerless } from "../support/serverless-sign-up";
+import type { APIRequestContext, Page } from "@playwright/test";
+import { FAKE_BACKEND_URL } from "../support/env";
+import {
+  reachScheduleStepServerless,
+  SERVERLESS_PASSWORD,
+} from "../support/serverless-sign-up";
 import { expect, test } from "../support/test";
 import { uniqueEmail } from "../support/users";
 
@@ -8,6 +12,7 @@ import { uniqueEmail } from "../support/users";
 // Con `medico` en el correo, el médico invitado sólo a la sede.
 
 const CLINIC = "Sede Miraflores";
+const NEW_PASSWORD = "Consulta-Barranco-2027";
 
 async function finishOnboarding(page: Page, email: string) {
   await reachScheduleStepServerless(page, email);
@@ -106,14 +111,92 @@ test("el dueño cambia sus datos en «Tus datos» y al volver siguen ahí", asyn
   ).toBeVisible();
 });
 
-test("«Contraseña» no se muestra", async ({ page }) => {
+async function backendRequests(
+  request: APIRequestContext,
+  email: string,
+  path: string,
+) {
+  const response = await request.get(
+    `${FAKE_BACKEND_URL}/__requests?email=${encodeURIComponent(email)}`,
+  );
+  const recorded: { path: string; body?: unknown }[] = await response.json();
+  return recorded.filter((entry) => entry.path === path);
+}
+
+const passwordCard = (page: Page) =>
+  page.getByRole("region", { name: "Contraseña", exact: true });
+
+async function submitPasswordChange(
+  page: Page,
+  currentPassword: string,
+  newPassword: string,
+) {
+  await passwordCard(page)
+    .getByRole("button", { name: "Cambiar contraseña" })
+    .click();
+  await page
+    .getByLabel("Contraseña actual", { exact: true })
+    .fill(currentPassword);
+  await page.getByLabel("Contraseña nueva", { exact: true }).fill(newPassword);
+  await passwordCard(page)
+    .getByRole("button", { name: "Cambiar contraseña" })
+    .click();
+}
+
+test("con la contraseña actual correcta y una nueva válida, cambia la contraseña y la sesión de este dispositivo sigue abierta", async ({
+  page,
+  request,
+}) => {
+  const email = uniqueEmail("perfilclave");
+  await finishOnboarding(page, email);
+  await openProfile(page, email);
+
+  await submitPasswordChange(page, SERVERLESS_PASSWORD, NEW_PASSWORD);
+
+  await expect(
+    page
+      .getByText(
+        "Cambiaste tu contraseña. Cerramos tu sesión en tus otros dispositivos.",
+      )
+      .first(),
+  ).toBeVisible();
+  const recorded = await backendRequests(
+    request,
+    email,
+    "/api/users/me/password",
+  );
+  expect(recorded.map(({ body }) => body)).toEqual([
+    { currentPassword: SERVERLESS_PASSWORD, newPassword: NEW_PASSWORD },
+  ]);
+  // El backend revocó la sesión anterior: «Mi perfil» sólo carga si platform
+  // guardó la nueva.
+  await openProfile(page, email);
+  await expect(page).toHaveURL(/\/me$/);
+  await expect(passwordCard(page)).toBeVisible();
+});
+
+test("con la contraseña actual incorrecta, lo dice bajo «Contraseña actual» y el formulario sigue abierto", async ({
+  page,
+}) => {
+  const email = uniqueEmail("perfilclave");
+  await finishOnboarding(page, email);
+  await openProfile(page, email);
+
+  await submitPasswordChange(page, "otra-contraseña", NEW_PASSWORD);
+
+  await expect(
+    passwordCard(page).getByText("La contraseña actual no es correcta."),
+  ).toBeVisible();
+  await expect(
+    page.getByLabel("Contraseña nueva", { exact: true }),
+  ).toBeVisible();
+});
+
+test("«Mi perfil» muestra «Contraseña»", async ({ page }) => {
   const email = uniqueEmail("perfilclave");
   await finishOnboarding(page, email);
 
   await openProfile(page, email);
 
-  await expect(whereYouWork(page)).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Contraseña", exact: true }),
-  ).toHaveCount(0);
+  await expect(passwordCard(page)).toBeVisible();
 });
