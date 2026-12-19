@@ -1,5 +1,7 @@
 import { UserAvatar } from "@/components/common/user-avatar";
+import { changePasswordAction } from "@/lib/actions/user/change-password.action";
 import type { MyProfile as MyProfileData } from "@/lib/api/user/types";
+import { isServerlessBackend } from "@/lib/backend";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { PasswordCard } from "./password-card";
@@ -10,19 +12,9 @@ interface Props {
   profile: MyProfileData;
   accountId: string;
   backHref?: string;
-  /**
-   * `false` con `serverless`: backend-infra todavía no cambia la contraseña
-   * (docs/features/especialidades-serverless/plan.md, D-2).
-   */
-  canChangePassword?: boolean;
 }
 
-export function MyProfile({
-  profile,
-  accountId,
-  backHref,
-  canChangePassword = true,
-}: Props) {
+export function MyProfile({ profile, accountId, backHref }: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {backHref && (
@@ -54,7 +46,11 @@ export function MyProfile({
         organizations={profile.organizations}
         accountId={accountId}
       />
-      {canChangePassword && <PasswordCard />}
+      <PasswordCard
+        changePasswordAction={
+          isServerlessBackend() ? changePasswordAction : undefined
+        }
+      />
     </div>
   );
 }
