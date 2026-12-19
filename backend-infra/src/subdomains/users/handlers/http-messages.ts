@@ -16,3 +16,9 @@ export const PERSONAL_DATA_FAILED =
 export const ONBOARDING_STEP_MISSING = "Te falta completar un paso.";
 export const COMPLETE_ONBOARDING_FAILED =
   "No pudimos terminar la configuración. Intenta de nuevo.";
+export const WRONG_CURRENT_PASSWORD = "La contraseña actual no es correcta.";
+export const WRONG_CURRENT_PASSWORD_CODE = "WRONG_CURRENT_PASSWORD";
+export const CHANGE_PASSWORD_FAILED =
+  "No pudimos cambiar tu contraseña. Intenta de nuevo.";
+export const PASSWORD_CHANGED_WITHOUT_SIGN_OUT =
+  "Cambiamos tu contraseña, pero no pudimos cerrar tus otras sesiones. Inicia sesión de nuevo con tu contraseña nueva.";

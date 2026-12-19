@@ -83,6 +83,7 @@ import type { Account } from "../src/subdomains/users/domain/account.entity";
 import type { IAccountExistsNotices } from "../src/subdomains/users/application/ports/account-exists-notices.port";
 import type {
   ISessionProvider,
+  PasswordCheck,
   RefreshedSession,
   Session,
   SignInAttempt,
@@ -296,7 +297,12 @@ interface CognitoAccount {
 const SESSION_EXPIRES_IN_SECONDS = 900;
 
 export class InMemoryCognitoSessions
-  implements Pick<ISessionProvider, "signIn" | "refresh" | "revoke">
+  implements
+    Pick<
+      ISessionProvider,
+      "signIn" | "refresh" | "revoke" | "checkPassword" | "start"
+    >,
+    Pick<IIdentityProvider, "setPassword" | "signOutEverywhere">
 {
   readonly usernames: string[] = [];
   readonly issuedRefreshTokens: string[] = [];
@@ -345,6 +351,7 @@ export class InMemoryCognitoSessions
     this.clock.advance(this.acceptedLatency);
     const refreshToken = `refresh-token-${this.issuedRefreshTokens.length + 1}`;
     this.issuedRefreshTokens.push(refreshToken);
+    this.refreshTokenOwners.set(refreshToken, account.cognitoSub);
     return {
       kind: "accepted",
       cognitoSub: account.cognitoSub,
@@ -376,6 +383,55 @@ export class InMemoryCognitoSessions
     this.clock.advance(this.revokeLatency);
     if (this.failOnRevoke) throw this.failOnRevoke;
     this.revokedRefreshTokens.push(refreshToken);
+  }
+
+  // Lo que hace Cognito al cambiar la contraseña (docs/spec/change-password),
+  // sobre las mismas cuentas, para probar el antes y el después.
+  readonly passwordChanges: string[] = [];
+  readonly checkedSubs: string[] = [];
+  failOnSignOutEverywhere?: Error;
+  failOnStart?: Error;
+  private readonly refreshTokenOwners = new Map<string, string>();
+
+  private accountOf(cognitoSub: string): [string, CognitoAccount] {
+    const entry = [...this.accounts].find(
+      ([, account]) => account.cognitoSub === cognitoSub,
+    );
+    if (!entry) throw new Error(`No hay cuenta con el sub ${cognitoSub}`);
+    return entry;
+  }
+
+  async checkPassword({
+    cognitoSub,
+    password,
+  }: StartSessionInput): Promise<PasswordCheck> {
+    this.checkedSubs.push(cognitoSub);
+    const [email, account] = this.accountOf(cognitoSub);
+    if (this.lockedOutEmails.has(email)) return "locked-out";
+    return account.password === password ? "accepted" : "rejected";
+  }
+
+  async start({ cognitoSub, password }: StartSessionInput): Promise<Session> {
+    const [email] = this.accountOf(cognitoSub);
+    if (this.failOnStart) throw this.failOnStart;
+    const attempt = await this.signIn({ email: email as EmailVO, password });
+    if (attempt.kind !== "accepted") throw new Error("Contraseña rechazada");
+    return attempt.session;
+  }
+
+  async setPassword(cognitoSub: string, password: string): Promise<void> {
+    this.accountOf(cognitoSub)[1].password = password;
+    this.passwordChanges.push(cognitoSub);
+  }
+
+  async signOutEverywhere(cognitoSub: string): Promise<void> {
+    this.accountOf(cognitoSub);
+    if (this.failOnSignOutEverywhere) throw this.failOnSignOutEverywhere;
+    this.revokedRefreshTokens.push(
+      ...this.issuedRefreshTokens.filter(
+        (token) => this.refreshTokenOwners.get(token) === cognitoSub,
+      ),
+    );
   }
 }
 
@@ -472,6 +528,11 @@ export class InMemoryIdentityProvider implements IIdentityProvider {
     if (this.failOnDelete) throw new Error("Cognito no disponible");
     this.deletedSubs.push(cognitoSub);
   }
+
+  // El cambio de contraseña se prueba con InMemoryCognitoSessions.
+  async setPassword(): Promise<void> {}
+
+  async signOutEverywhere(): Promise<void> {}
 }
 
 export interface SentEmail {

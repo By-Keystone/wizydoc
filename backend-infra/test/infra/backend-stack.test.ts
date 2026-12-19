@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal y registrar una reserva perdida, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida y cambiar la contraseña, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -92,6 +92,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/clinics/{clinicId}/missed-bookings",
     "/api/organizations",
     "/api/users/me/onboarding/complete",
+    "/api/users/me/password",
   ]);
   const lambdaByPath: Record<string, string> = {
     "/api/auth/sign-in": "SignInFunction",
@@ -106,6 +107,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
+    "/api/users/me/password": "ChangePasswordFunction",
   };
   for (const { Properties } of postMethods) {
     const functionName =
@@ -383,6 +385,45 @@ test("sólo la confirmación y el inicio de sesión inician sesiones, y sólo la
   }
 });
 
+test("cambiar la contraseña sólo comprueba y guarda la contraseña en Cognito, cierra las sesiones y no toca la tabla más allá de la policy", () => {
+  const template = synthesizeBackend();
+  const policy = policyFor(template, "ChangePasswordFunction");
+
+  const cognitoActions = JSON.parse(policy)
+    .Statement.flatMap(({ Action }: { Action: string | string[] }) => Action)
+    .filter((action: string) => action.startsWith("cognito-idp:"))
+    .sort();
+  assert.deepEqual(cognitoActions, [
+    "cognito-idp:AdminInitiateAuth",
+    "cognito-idp:AdminSetUserPassword",
+    "cognito-idp:AdminUserGlobalSignOut",
+    "cognito-idp:DescribeUserPoolClient",
+  ]);
+  for (const forbidden of [
+    "ses:",
+    "AdminCreateUser",
+    "AdminDeleteUser",
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+    "dynamodb:DeleteItem",
+  ]) {
+    assert.equal(policy.includes(forbidden), false, forbidden);
+  }
+  assert.deepEqual(
+    Object.keys(
+      functionProperties(template, "ChangePasswordFunction").Environment
+        .Variables,
+    ).sort(),
+    [
+      "NODE_OPTIONS",
+      "PLATFORM_CLIENT_ID",
+      "ROUTE_POLICY",
+      "TABLE_NAME",
+      "USER_POOL_ID",
+    ],
+  );
+});
+
 test("renovar y cerrar la sesión sólo leen el secreto del cliente, sin tabla, correos ni más permisos de Cognito", () => {
   const template = synthesizeBackend();
 
@@ -567,6 +608,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "UpdateMySpecialtiesFunction",
     "ListSpecialtiesFunction",
     "CompleteOnboardingFunction",
+    "ChangePasswordFunction",
   ]) {
     const properties = functionProperties(template, functionName);
     assert.equal(properties.Timeout, 15, functionName);

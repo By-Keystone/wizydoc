@@ -406,3 +406,75 @@ test("un NotAuthorizedException inesperado sigue siendo un rechazo, y deja un av
     false,
   );
 });
+
+test("comprueba la contraseña actual con ADMIN_USER_PASSWORD_AUTH y el sub como USERNAME, sin devolver los tokens", async () => {
+  const { client, sent } = cognitoClient({
+    DescribeUserPoolClientCommand: describedClient,
+    AdminInitiateAuthCommand: authenticationResult,
+  });
+
+  const check = await new CognitoSessionProvider(
+    client,
+    settings,
+  ).checkPassword({ cognitoSub: COGNITO_SUB, password: PASSWORD });
+
+  assert.equal(check, "accepted");
+  const auth = sent.find(({ name }) => name === "AdminInitiateAuthCommand");
+  assert.equal(
+    (auth?.input.AuthParameters as Record<string, string>).USERNAME,
+    COGNITO_SUB,
+  );
+});
+
+test("al comprobar la contraseña, NotAuthorizedException es un rechazo y Password attempts exceeded un bloqueo", async () => {
+  for (const [message, expected] of [
+    ["Incorrect username or password.", "rejected"],
+    ["User is disabled.", "rejected"],
+    ["Password attempts exceeded", "locked-out"],
+  ]) {
+    const { client } = cognitoClient({
+      DescribeUserPoolClientCommand: describedClient,
+      AdminInitiateAuthCommand: rejection(message),
+    });
+
+    assert.equal(
+      await new CognitoSessionProvider(client, settings).checkPassword({
+        cognitoSub: COGNITO_SUB,
+        password: PASSWORD,
+      }),
+      expected,
+      message,
+    );
+  }
+});
+
+test("al comprobar la contraseña, un fallo al leer el secreto o cualquier otro error de Cognito sube", async () => {
+  const secretFailure = cognitoClient({
+    DescribeUserPoolClientCommand: rejection("Not authorized to describe"),
+  });
+  await assert.rejects(
+    new CognitoSessionProvider(secretFailure.client, settings).checkPassword({
+      cognitoSub: COGNITO_SUB,
+      password: PASSWORD,
+    }),
+    NotAuthorizedException,
+  );
+  assert.ok(
+    !secretFailure.sent.some(({ name }) => name === "AdminInitiateAuthCommand"),
+  );
+
+  const otherFailure = cognitoClient({
+    DescribeUserPoolClientCommand: describedClient,
+    AdminInitiateAuthCommand: new InvalidParameterException({
+      message: "otro",
+      $metadata: {},
+    }),
+  });
+  await assert.rejects(
+    new CognitoSessionProvider(otherFailure.client, settings).checkPassword({
+      cognitoSub: COGNITO_SUB,
+      password: PASSWORD,
+    }),
+    InvalidParameterException,
+  );
+});

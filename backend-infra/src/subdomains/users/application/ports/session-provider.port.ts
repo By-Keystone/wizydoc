@@ -24,9 +24,13 @@ export type SignInAttempt =
   | { kind: "rejected" }
   | { kind: "locked-out" };
 
+export type PasswordCheck = "accepted" | "rejected" | "locked-out";
+
 export interface ISessionProvider {
   start(input: StartSessionInput): Promise<Session>;
   signIn(credentials: SignInCredentials): Promise<SignInAttempt>;
+  /** Si la contraseña es la del usuario, sin entregar tokens a nadie. */
+  checkPassword(input: StartSessionInput): Promise<PasswordCheck>;
   refresh(refreshToken: string): Promise<RefreshedSession | undefined>;
   revoke(refreshToken: string): Promise<void>;
 }

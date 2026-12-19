@@ -11,6 +11,7 @@ import {
 } from "@aws-sdk/client-cognito-identity-provider";
 import type {
   ISessionProvider,
+  PasswordCheck,
   RefreshedSession,
   Session,
   SignInAttempt,
@@ -69,6 +70,28 @@ export class CognitoSessionProvider implements ISessionProvider {
         console.warn("[sign-in] NotAuthorizedException inesperado");
       }
       return { kind: "rejected" };
+    }
+  }
+
+  async checkPassword({
+    cognitoSub,
+    password,
+  }: StartSessionInput): Promise<PasswordCheck> {
+    // Antes del try: un NotAuthorizedException al leer el secreto es un
+    // permiso que falta, no una contraseña rechazada.
+    await this.readClientSecret();
+    try {
+      // Cognito no comprueba una contraseña sin iniciar sesión. Los tokens de
+      // esta sesión no salen de la Lambda: se descartan aquí.
+      await this.authenticate(cognitoSub, password);
+      return "accepted";
+    } catch (error) {
+      if (!(error instanceof NotAuthorizedException)) throw error;
+      if (error.message === LOCKED_OUT_MESSAGE) return "locked-out";
+      if (!REJECTION_MESSAGES.includes(error.message)) {
+        console.warn("[change-password] NotAuthorizedException inesperado");
+      }
+      return "rejected";
     }
   }
 

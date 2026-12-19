@@ -2,6 +2,7 @@ import {
   AdminCreateUserCommand,
   AdminDeleteUserCommand,
   AdminSetUserPasswordCommand,
+  AdminUserGlobalSignOutCommand,
   type CognitoIdentityProviderClient,
   UsernameExistsException,
 } from "@aws-sdk/client-cognito-identity-provider";
@@ -30,6 +31,26 @@ export class CognitoIdentityProvider implements IIdentityProvider {
   async deleteUser(cognitoSub: string): Promise<void> {
     await this.cognitoClient.send(
       new AdminDeleteUserCommand({
+        UserPoolId: this.userPoolId,
+        Username: cognitoSub,
+      }),
+    );
+  }
+
+  async setPassword(cognitoSub: string, password: string): Promise<void> {
+    await this.cognitoClient.send(
+      new AdminSetUserPasswordCommand({
+        UserPoolId: this.userPoolId,
+        Username: cognitoSub,
+        Password: password,
+        Permanent: true,
+      }),
+    );
+  }
+
+  async signOutEverywhere(cognitoSub: string): Promise<void> {
+    await this.cognitoClient.send(
+      new AdminUserGlobalSignOutCommand({
         UserPoolId: this.userPoolId,
         Username: cognitoSub,
       }),
