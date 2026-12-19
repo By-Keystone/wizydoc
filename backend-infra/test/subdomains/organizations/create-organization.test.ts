@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SPECIALTIES } from "../../../src/specialties";
 import { AuthorizeRequestUseCase } from "../../../src/authorization/application/authorize-request.usecase";
 import { CreateOrganizationUseCase } from "../../../src/subdomains/organizations/application/create-organization.usecase";
 import { handleCreateOrganization } from "../../../src/subdomains/organizations/handlers/create-organization.http";
@@ -178,11 +179,6 @@ test("el 400 lleva el mensaje del primer campo inválido y no crea nada", async 
       { address: "a".repeat(201) },
       "La dirección no puede tener más de 200 caracteres.",
     ],
-    [{ specialty: "" }, "Escribe tu especialidad."],
-    [
-      { specialty: "a".repeat(101) },
-      "La especialidad no puede tener más de 100 caracteres.",
-    ],
   ];
   for (const [override, message] of cases) {
     const { call, organizations } = organizationFlow();
@@ -251,4 +247,82 @@ test("ni los datos personales ni los tokens aparecen en los logs", async (contex
     assert.equal(logged.includes(secret), false, secret);
     assert.equal(response.body.includes(secret), false, secret);
   }
+});
+
+const createdSpecialties = (
+  organizations: ReturnType<typeof organizationFlow>["organizations"],
+) =>
+  organizations.created.flatMap(({ memberships }) =>
+    memberships.flatMap(({ specialties }) => specialties ?? []),
+  );
+
+test("con una especialidad de la lista, crea el consultorio y la membership DOCTOR guarda ese nombre", async () => {
+  const { call, organizations } = organizationFlow();
+
+  const response = await call(
+    bodyEvent({ ...validBody, specialty: "Ginecología y obstetricia" }),
+  );
+
+  assert.equal(response.statusCode, 201);
+  assert.deepEqual(createdSpecialties(organizations), [
+    "Ginecología y obstetricia",
+  ]);
+});
+
+test("con espacios en los bordes, recorta la especialidad y la acepta", async () => {
+  const { call, organizations } = organizationFlow();
+
+  const response = await call(
+    bodyEvent({ ...validBody, specialty: "  Pediatría  " }),
+  );
+
+  assert.equal(response.statusCode, 201);
+  assert.deepEqual(createdSpecialties(organizations), ["Pediatría"]);
+});
+
+test("con un texto que no está en la lista responde 400 «Elige tu especialidad de la lista.» y no crea nada", async () => {
+  for (const specialty of ["Pediatra", "pediatría", "PEDIATRÍA", "Otra"]) {
+    const { call, organizations } = organizationFlow();
+
+    const response = await call(bodyEvent({ ...validBody, specialty }));
+
+    assert.equal(response.statusCode, 400, specialty);
+    assert.deepEqual(body(response), {
+      message: "Elige tu especialidad de la lista.",
+    });
+    assert.equal(organizations.created.length, 0);
+  }
+});
+
+test("sin especialidad o vacía responde 400 «Elige tu especialidad.» y no crea nada", async () => {
+  for (const specialty of [undefined, "", "   "]) {
+    const { call, organizations } = organizationFlow();
+
+    const response = await call(bodyEvent({ ...validBody, specialty }));
+
+    assert.equal(response.statusCode, 400, String(specialty));
+    assert.deepEqual(body(response), { message: "Elige tu especialidad." });
+    assert.equal(organizations.created.length, 0);
+  }
+});
+
+test("las 47 especialidades de la lista se aceptan", async () => {
+  assert.equal(SPECIALTIES.length, 47);
+  for (const specialty of SPECIALTIES) {
+    const { call } = organizationFlow();
+
+    const response = await call(bodyEvent({ ...validBody, specialty }));
+
+    assert.equal(response.statusCode, 201, specialty);
+  }
+});
+
+test("una especialidad que no es texto responde 400 «Elige tu especialidad.» y no crea nada", async () => {
+  const { call, organizations } = organizationFlow();
+
+  const response = await call(bodyEvent({ ...validBody, specialty: 7 }));
+
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(body(response), { message: "Elige tu especialidad." });
+  assert.equal(organizations.created.length, 0);
 });
