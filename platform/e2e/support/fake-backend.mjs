@@ -54,6 +54,8 @@ const BOOKING_PATIENT_CONTACT = "+51987654321";
 const REJECTED_PATIENT_NAME = "Rechazado";
 const REJECTED_PATIENT_MESSAGE = "Revisa tu fecha de nacimiento";
 const closedBookingClinics = new Set();
+// Las especialidades del dueño en la sede del onboarding.
+const specialtiesByEmail = new Map();
 // Inicio de la sede: con `medico` en el correo, el dueño entra a su sede como
 // médico sin `ADMIN`; con `tope`, su cuenta llegó al tope del mes.
 const isClinicDoctorOnly = (email) => email.includes("medico");
@@ -361,6 +363,7 @@ const server = createServer(async (request, response) => {
     }
     emailsWithClinic.add(email);
     addressByEmail.set(email, body.address);
+    specialtiesByEmail.set(email, [body.specialty]);
     return sendJson(response, 201, {
       organizationId: `org-${email}`,
       clinicId: `clinic-${email}`,
@@ -604,6 +607,53 @@ const server = createServer(async (request, response) => {
     const forcedStatus = forcedStatusFor(email);
     if (forcedStatus) return rejectForced(response, forcedStatus);
     return sendJson(response, 200, issueTokens(email));
+  }
+
+  // Las especialidades del dueño en su sede (docs/features/
+  // especialidades-serverless). Con `medico` en el correo, el médico invitado
+  // sólo a la sede: las ve y no las cambia.
+  const specialtiesPath =
+    /^\/api\/clinics\/([^/]+)\/doctors\/me\/specialties$/.exec(url.pathname);
+  if (specialtiesPath) {
+    const body = request.method === "PUT" ? await readBody(request) : undefined;
+    requests.push({
+      path: `${request.method} specialties`,
+      email: sessionEmail ?? "",
+      body,
+    });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (decodeURIComponent(specialtiesPath[1]) !== `clinic-${sessionEmail}`) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    const canEdit = !isClinicDoctorOnly(sessionEmail);
+    if (request.method === "PUT") {
+      if (!canEdit) {
+        return sendJson(response, 403, {
+          message: "No tienes permiso para hacer esto.",
+        });
+      }
+      const names = body?.specialties;
+      if (
+        !Array.isArray(names) ||
+        names.length < 1 ||
+        names.length > 5 ||
+        new Set(names).size !== names.length ||
+        names.some((name) => !SPECIALTIES.includes(name))
+      ) {
+        return sendJson(response, 400, {
+          message: "Elige de 1 a 5 especialidades de la lista.",
+        });
+      }
+      specialtiesByEmail.set(sessionEmail, names);
+    }
+    return sendJson(response, 200, {
+      specialties: specialtiesByEmail.get(sessionEmail) ?? [],
+      canEdit,
+    });
   }
 
   // El uso del mes de Inicio de la sede (docs/features/inicio-sede-uso-mes):

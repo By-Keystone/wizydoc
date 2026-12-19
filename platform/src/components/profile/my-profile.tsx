@@ -10,9 +10,19 @@ interface Props {
   profile: MyProfileData;
   accountId: string;
   backHref?: string;
+  /**
+   * `false` con `serverless`: backend-infra todavía no cambia la contraseña
+   * (docs/features/especialidades-serverless/plan.md, D-2).
+   */
+  canChangePassword?: boolean;
 }
 
-export function MyProfile({ profile, accountId, backHref }: Props) {
+export function MyProfile({
+  profile,
+  accountId,
+  backHref,
+  canChangePassword = true,
+}: Props) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {backHref && (
@@ -44,7 +54,7 @@ export function MyProfile({ profile, accountId, backHref }: Props) {
         organizations={profile.organizations}
         accountId={accountId}
       />
-      <PasswordCard />
+      {canChangePassword && <PasswordCard />}
     </div>
   );
 }

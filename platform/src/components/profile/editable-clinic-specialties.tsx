@@ -8,6 +8,7 @@ import type {
   MyProfileEditableClinic,
   MyProfileOrganization,
 } from "@/lib/api/user/types";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { ClinicAvailabilityLink } from "./clinic-availability-link";
 
@@ -137,6 +138,7 @@ function SpecialtiesEditor({
 }: EditorProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const staleRole = useRef(false);
+  const router = useRouter();
 
   const { submit, isPending } = useFormAction(
     async (formData) => {
@@ -154,7 +156,11 @@ function SpecialtiesEditor({
       return result;
     },
     {
-      onSuccess: () => onClose(true),
+      // Con `serverless` no hay tag que revalidar: se vuelve a pedir la página.
+      onSuccess: () => {
+        onClose(true);
+        router.refresh();
+      },
       // Si perdió el rol o la sede con la página abierta, seguir editando no tiene sentido.
       onError: () => {
         if (staleRole.current) onClose(false);
