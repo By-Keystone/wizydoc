@@ -1,6 +1,7 @@
 import "server-only";
 
 import { backendFetch } from "@/lib/api/backend/fetch";
+import { pathSegment } from "@/lib/api/backend/segment";
 import type { AvailabilityBlock } from "@/lib/api/availability/types";
 import z from "zod";
 
@@ -17,7 +18,7 @@ const scheduleSchema = z.object({
 });
 
 const schedulePath = (clinicId: string) =>
-  `/api/clinics/${encodeURIComponent(clinicId)}/doctors/me/schedule`;
+  `/api/clinics/${pathSegment(clinicId)}/doctors/me/schedule`;
 
 /** El horario de quien atiende en una sede, en backend-infra. */
 export const scheduleApi = {

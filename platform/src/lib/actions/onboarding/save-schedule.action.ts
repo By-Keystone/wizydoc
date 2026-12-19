@@ -4,6 +4,7 @@ import type { ActionState } from "@/lib/actions/types";
 import { ApiError } from "@/lib/api/errors";
 import type { AvailabilityBlock } from "@/lib/api/availability/types";
 import { scheduleApi } from "@/lib/api/schedule";
+import { STATUSES_WITH_MESSAGE } from "@/lib/api/schedule/statuses";
 import { isServerlessBackend } from "@/lib/backend";
 import {
   finishOnboarding,
@@ -14,30 +15,17 @@ import {
   EMPTY_SCHEDULE_ERROR,
   SAVE_SCHEDULE_ERROR,
 } from "@/lib/onboarding/messages";
+import { scheduleBlocksSchema } from "@/components/clinic/availability/blocks-schema";
 import {
-  MAX_AVAILABILITY_BLOCKS,
   hasScheduleErrors,
   toScheduleByDay,
   validateSchedule,
 } from "@/components/clinic/availability/validate-schedule";
 import { redirect } from "next/navigation";
-import z from "zod";
 
-// 400 (horario inválido), 403 (no atiende en la sede) y 404 traen un mensaje
-// en español que se puede mostrar tal cual.
-const STATUSES_WITH_MESSAGE = new Set([400, 403, 404]);
-// La forma; las horas y los solapes los revisa `validateSchedule`, la misma
-// regla que el formulario.
-const blocksSchema = z
-  .array(
-    z.object({
-      dayOfWeek: z.number().int().min(0).max(6),
-      startTime: z.string(),
-      endTime: z.string(),
-    }),
-  )
-  .min(1, { error: EMPTY_SCHEDULE_ERROR })
-  .max(MAX_AVAILABILITY_BLOCKS);
+const blocksSchema = scheduleBlocksSchema.min(1, {
+  error: EMPTY_SCHEDULE_ERROR,
+});
 
 /** «Guardar horario»: guarda el horario y termina el onboarding (D-20). */
 export async function saveScheduleAction(
