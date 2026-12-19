@@ -9,6 +9,7 @@ import { createSubscription } from "../../../src/subdomains/accounts/domain/subs
 import { fromSubscriptionToDynamo } from "../../../src/subdomains/accounts/infrastructure/persistence/dynamodb/subscription.mappers";
 import { DynamoDBAccountPlans } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/account-plans";
 import { DynamoDBOwnerContacts } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/owner-contacts";
+import { DoctorSpecialtiesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/doctor-specialties.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
 import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
@@ -222,4 +223,35 @@ test("appointments lee el dueño de la cuenta y su correo y nombre, que escribe 
     givenName: "Ana",
     familyName: "Pérez",
   });
+});
+
+test("el link de reservas muestra al médico con las especialidades que reemplaza organizations, por su clave y en el índice de la sede", async () => {
+  const doctorItem = memberships
+    .map(fromMembershipToDynamo)
+    .find(({ Role }) => Role === "DOCTOR");
+  assert.ok(doctorItem);
+  const replaced = capturingClient();
+  await new DoctorSpecialtiesRepository(replaced.client, "MainTable").replace(
+    user.id,
+    clinic.id,
+    ["Dermatología", "Medicina general"],
+  );
+  const [update] = replaced.inputs as UpdateCommandInput[];
+  assert.deepEqual(update.Key, { PK: doctorItem.PK, SK: doctorItem.SK });
+  const updated = withSet(doctorItem, update);
+  const expected = {
+    userId: user.id,
+    specialties: ["Dermatología", "Medicina general"],
+  };
+
+  const { directory } = directoryWith({ Item: updated });
+  assert.deepEqual(
+    await directory.findDoctorMembership(clinic.id, user.id),
+    expected,
+  );
+  const listed = await new DynamoDBBookingDirectory(
+    sequenceClient({ Items: [updated] }).client,
+    "MainTable",
+  ).findDoctorMemberships(clinic.id);
+  assert.deepEqual(listed, [expected]);
 });

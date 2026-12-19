@@ -62,6 +62,7 @@ import type {
   OrganizationName,
   OrganizationWithClinics,
 } from "../src/subdomains/organizations/domain/repository/organization-directory.repository";
+import type { IDoctorSpecialties } from "../src/subdomains/organizations/domain/repository/doctor-specialties.repository";
 import type {
   AccountOrganization,
   OwnerOrganization,
@@ -1063,5 +1064,21 @@ export class InMemoryMissedBookings implements IMissedBookings {
     }
     this.recorded.push({ accountId, clinicId, at, visitorId });
     return "recorded";
+  }
+}
+
+export class InMemoryDoctorSpecialties implements IDoctorSpecialties {
+  // Por `<usuario>#<sede>`: las especialidades de su membership `DOCTOR`.
+  readonly byDoctor = new Map<string, string[]>();
+
+  async find(userId: string, clinicId: string) {
+    return this.byDoctor.get(`${userId}#${clinicId}`);
+  }
+
+  async replace(userId: string, clinicId: string, specialties: string[]) {
+    const key = `${userId}#${clinicId}`;
+    if (!this.byDoctor.has(key)) return false;
+    this.byDoctor.set(key, specialties);
+    return true;
   }
 }

@@ -9,7 +9,7 @@ import {
 } from "../../../http/api-gateway";
 import type { GetScheduleUseCase } from "../application/get-schedule.usecase";
 import { NOT_DOCTOR_IN_CLINIC, SCHEDULE_READ_FAILED } from "./http-messages";
-import { clinicIdOf } from "./route-clinic";
+import { clinicIdOf } from "../../../http/route-clinic";
 
 export interface GetScheduleHttpDependencies {
   authorizeRequest: Pick<AuthorizeRequestUseCase, "execute">;

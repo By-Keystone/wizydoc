@@ -122,7 +122,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario del médico, el uso del mes de la sede y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario y las especialidades del médico, la lista de especialidades, el uso del mes de la sede y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -149,9 +149,11 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/booking/clinics/{clinicId}/status",
       "/api/clinics/{resourceId}/booking-usage",
       "/api/clinics/{resourceId}/doctors/me/schedule",
+      "/api/clinics/{resourceId}/doctors/me/specialties",
       "/api/me",
       "/api/organizations",
       "/api/organizations/{resourceId}/summary",
+      "/api/specialties",
       "/api/users/me/memberships",
       "/health",
     ],
@@ -225,6 +227,20 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
         : {}),
     });
   }
+  // Las especialidades del médico: su membership, más la policy de sede; la
+  // lista no lee la tabla más allá de la sesión (docs/spec/doctor-specialties).
+  assert.deepEqual(accessByAction(template, "GetMySpecialtiesFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
+  });
+  assert.deepEqual(accessByAction(template, "UpdateMySpecialtiesFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["CLINIC#*"],
+    "dynamodb:UpdateItem": ["USER#*"],
+  });
+  assert.deepEqual(accessByAction(template, "ListSpecialtiesFunction"), {
+    "dynamodb:Query": ["USER#*"],
+  });
   // El uso del mes de la sede: la policy (sesión y sede) más el plan, las
   // reservas del mes y las reservas perdidas de la cuenta.
   assert.deepEqual(accessByAction(template, "GetBookingUsageFunction"), {
@@ -547,6 +563,9 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "SaveScheduleFunction",
     "GetScheduleFunction",
     "GetBookingUsageFunction",
+    "GetMySpecialtiesFunction",
+    "UpdateMySpecialtiesFunction",
+    "ListSpecialtiesFunction",
     "CompleteOnboardingFunction",
   ]) {
     const properties = functionProperties(template, functionName);

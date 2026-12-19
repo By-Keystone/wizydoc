@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  ConditionalCheckFailedException,
   TransactionCanceledException,
   TransactionConflictException,
 } from "@aws-sdk/client-dynamodb";
@@ -8,6 +9,7 @@ import type {
   GetCommandInput,
   QueryCommandInput,
   TransactWriteCommandInput,
+  UpdateCommandInput,
 } from "@aws-sdk/lib-dynamodb";
 import {
   createAccountOrganization,
@@ -18,6 +20,7 @@ import {
   fromMembershipToDynamo,
   fromOrganizationToDynamo,
 } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.mappers";
+import { DoctorSpecialtiesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/doctor-specialties.repository";
 import { DynamoDBClinicSchedules } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/clinic-schedules";
 import { OrganizationDirectory } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-directory";
 import { OrganizationRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.repository";
@@ -485,4 +488,72 @@ test("quienes tienen horario en una sede salen del índice GSI1 por sede, sólo 
     ":schedule": "SCHEDULE#",
   });
   assert.ok(second.ExclusiveStartKey);
+});
+
+test("las especialidades del médico se leen de su membership DOCTOR de la sede, [] si no tiene; sin esa membership, no hay", async () => {
+  const doctor = sequenceClient(
+    {
+      Item: {
+        ItemType: "MEMBERSHIP",
+        Role: "DOCTOR",
+        Specialties: ["Pediatría"],
+      },
+    },
+    // El administrador que queda como médico de una sede nueva: sin el
+    // atributo, porque el mapper lo omite.
+    { Item: { ItemType: "MEMBERSHIP", Role: "DOCTOR" } },
+    { Item: { ItemType: "MEMBERSHIP", Role: "ADMIN" } },
+    {},
+  );
+  const repository = new DoctorSpecialtiesRepository(
+    doctor.client,
+    "MainTable",
+  );
+
+  assert.deepEqual(await repository.find(OWNER_ID, clinic.id), ["Pediatría"]);
+  assert.deepEqual(await repository.find(OWNER_ID, clinic.id), []);
+  assert.equal(await repository.find(OWNER_ID, clinic.id), undefined);
+  assert.equal(await repository.find(OWNER_ID, clinic.id), undefined);
+  const [get] = doctor.inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, {
+    PK: `USER#${OWNER_ID}`,
+    SK: `MEMBERSHIP#${clinic.id}`,
+  });
+});
+
+test("reemplazar las especialidades actualiza sólo la membership DOCTOR que ya existe", async () => {
+  const { client, inputs } = capturingClient();
+
+  const replaced = await new DoctorSpecialtiesRepository(
+    client,
+    "MainTable",
+  ).replace(OWNER_ID, clinic.id, ["Dermatología", "Medicina general"]);
+
+  const [update] = inputs as UpdateCommandInput[];
+  assert.equal(replaced, true);
+  assert.deepEqual(update.Key, {
+    PK: `USER#${OWNER_ID}`,
+    SK: `MEMBERSHIP#${clinic.id}`,
+  });
+  assert.equal(update.UpdateExpression, "SET #Specialties = :specialties");
+  assert.equal(
+    update.ConditionExpression,
+    "#ItemType = :itemType AND #Role = :doctor",
+  );
+  assert.deepEqual(update.ExpressionAttributeValues, {
+    ":specialties": ["Dermatología", "Medicina general"],
+    ":itemType": "MEMBERSHIP",
+    ":doctor": "DOCTOR",
+  });
+
+  const missing = await new DoctorSpecialtiesRepository(
+    capturingClient({
+      failure: new ConditionalCheckFailedException({
+        message: "The conditional request failed",
+        $metadata: {},
+      }),
+    }).client,
+    "MainTable",
+  ).replace(OWNER_ID, clinic.id, ["Pediatría"]);
+  assert.equal(missing, false);
 });
