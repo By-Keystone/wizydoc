@@ -39,9 +39,45 @@ const fetchOrganizations = cache(async () => {
   return membershipsSchema.parse(await response.json()).organizations;
 });
 
+export interface AttendedClinic {
+  clinicId: string;
+  clinicName: string;
+  organizationId: string;
+  organizationName: string;
+}
+
 // Aparte de `index.ts`, que llama al api de Railway: éste es el de
 // backend-infra, con `BACKEND=serverless`.
+
 export const serverlessMembershipsApi = {
+  /**
+   * Las sedes donde la persona atiende y las organizaciones que administra,
+   * para «Mi perfil» (docs/features/especialidades-serverless/plan.md, D-3).
+   */
+  forProfile: async (): Promise<{
+    attendedClinics: AttendedClinic[];
+    adminOrganizations: { organizationId: string; organizationName: string }[];
+  }> => {
+    const organizations = await fetchOrganizations();
+    return {
+      attendedClinics: organizations.flatMap((organization) =>
+        organization.clinics
+          .filter((clinic) => clinic.attends)
+          .map((clinic) => ({
+            clinicId: clinic.id,
+            clinicName: clinic.name,
+            organizationId: organization.id,
+            organizationName: organization.name,
+          })),
+      ),
+      adminOrganizations: organizations
+        .filter((organization) => organization.role === MembershipRole.ADMIN)
+        .map((organization) => ({
+          organizationId: organization.id,
+          organizationName: organization.name,
+        })),
+    };
+  },
   /**
    * Dónde puede entrar la persona, traducido al `Membership` que ya usa
    * «Elige dónde entrar» para no tocar la pantalla (D-1 de
