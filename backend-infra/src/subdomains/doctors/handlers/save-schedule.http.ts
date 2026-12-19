@@ -14,7 +14,7 @@ import {
   saveScheduleInputSchema,
 } from "../application/save-schedule.usecase";
 import { NOT_DOCTOR_IN_CLINIC, SCHEDULE_FAILED } from "./http-messages";
-import { clinicIdOf } from "./route-clinic";
+import { clinicIdOf } from "../../../http/route-clinic";
 
 export interface SaveScheduleHttpDependencies {
   authorizeRequest: Pick<AuthorizeRequestUseCase, "execute">;

@@ -17,7 +17,7 @@
 | Hoy | Con esta spec |
 |---|---|
 | **Api de Railway:** cada organización tiene su catálogo de especialidades, que crea y renombra su administrador. | Una sola lista para todas las cuentas, en el código de backend-infra. Nadie la edita desde la app. |
-| **backend-infra:** el onboarding acepta cualquier texto como especialidad. | Sólo una de la lista. |
+| **backend-infra:** el onboarding acepta cualquier texto como especialidad. | Igual por ahora: pasa a la lista en su propia spec (ver «Fuera de alcance»). |
 | **backend-infra:** nadie puede leer ni cambiar las especialidades de un médico en una sede. | El médico las lee, y las cambia si es administrador de la organización. |
 
 ## La lista
@@ -54,11 +54,6 @@ La lista, en orden alfabético: `{ "specialties": ["Adolescentología", …] }`.
   terminado (el formulario «Tu consultorio» la necesita). No exige ser miembro
   de nada.
 
-## `POST /api/organizations`: tu consultorio
-
-Sin cambios, salvo `specialty`: tiene que ser una de la lista. Si no, 400 con
-«Elige tu especialidad de la lista.».
-
 ## `GET /api/clinics/{resourceId}/doctors/me/specialties`
 
 Las especialidades del usuario en esa sede y si puede cambiarlas:
@@ -92,6 +87,8 @@ mismo cuerpo que el `GET`.
 - `specialties`: de 1 a 5, cada una de la lista y sin repetir.
 - **No se puede dejar sin especialidades,** como el horario no se vacía
   (decidido el 13 de diciembre de 2026).
+- El cuerpo se revisa antes que la sesión y la sede, como al guardar el
+  horario: un cuerpo inválido responde 400 aunque no haya permiso.
 - El link de reservas usa las nuevas desde ese momento. Las citas ya
   reservadas conservan la especialidad con que se reservaron.
 
@@ -103,6 +100,12 @@ mismo cuerpo que el `GET`.
 
 ## Fuera de alcance
 
+- **Que el onboarding sólo acepte especialidades de la lista.** Platform hoy
+  manda texto libre: si backend-infra lo rechazara antes de que «Tu
+  consultorio» muestre la lista, nadie podría crear su consultorio. Primero
+  platform usa `GET /api/specialties`, y después una spec cambia
+  `POST /api/organizations` (AGENTS.md de la raíz: primero lo nuevo, después
+  quien lo usa, al final lo viejo).
 - Que un administrador cambie las especialidades de otro médico.
 - Buscar médicos por especialidad.
 - Pasar a la lista las especialidades del api de Railway: va con el corte.
@@ -113,11 +116,8 @@ mismo cuerpo que el `GET`.
 ## Criterios de aceptación
 
 - `GET /api/specialties` devuelve las 47 especialidades de la lista, en orden
-  alfabético, también a quien no terminó el onboarding.
-- Crear tu consultorio con una especialidad de la lista la guarda en la
-  membership `DOCTOR` de la sede.
-- Crear tu consultorio con una especialidad fuera de la lista responde 400 con
-  «Elige tu especialidad de la lista.» y no crea nada.
+  alfabético, también a quien no terminó el onboarding (que la necesitará en
+  «Tu consultorio»).
 - El dueño lee sus especialidades en su sede, con `canEdit: true`.
 - El administrador que queda como médico de una sede sin especialidades lee
   `[]`.

@@ -149,6 +149,15 @@ const LIST_MEMBERSHIPS_ACCESS: TableAccess = {
 // sede (CLINIC_ROUTE_ACCESS) para heredar el rol de su organización.
 const SAVE_SCHEDULE_ACCESS: TableAccess = { "dynamodb:PutItem": ["USER#*"] };
 const GET_SCHEDULE_ACCESS: TableAccess = { "dynamodb:GetItem": ["USER#*"] };
+// Las especialidades del médico en su membership de la sede
+// (docs/spec/doctor-specialties). La sede, para saber si es administrador de
+// su organización, ya la puede leer la policy de toda ruta de sede.
+const GET_MY_SPECIALTIES_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["USER#*"],
+};
+const UPDATE_MY_SPECIALTIES_ACCESS: TableAccess = {
+  "dynamodb:UpdateItem": ["USER#*"],
+};
 // El nombre de cada organización; sus sedes salen del índice.
 const LIST_ORGANIZATIONS_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ORG#*"],
@@ -715,6 +724,58 @@ export class BackendStack extends Stack {
       getScheduleFunction,
       schedulePolicy,
       GET_SCHEDULE_ACCESS,
+    );
+
+    // Las especialidades, de la lista fija de WizyDoc
+    // (docs/spec/doctor-specialties). La lista no exige el onboarding: la usa
+    // «Tu consultorio».
+    const listSpecialtiesFunction = this.subdomainFunction(
+      "organizations",
+      "ListSpecialtiesFunction",
+      "list-specialties",
+      "Returns WizyDoc's fixed list of medical specialties.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/specialties",
+      "GET",
+      listSpecialtiesFunction,
+      { onboardingCompleted: false },
+      {},
+    );
+    const getMySpecialtiesFunction = this.subdomainFunction(
+      "organizations",
+      "GetMySpecialtiesFunction",
+      "get-my-specialties",
+      "Returns the signed-in doctor's specialties in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/specialties",
+      "GET",
+      getMySpecialtiesFunction,
+      { member: true, resourceType: "CLINIC" },
+      GET_MY_SPECIALTIES_ACCESS,
+    );
+    const updateMySpecialtiesFunction = this.subdomainFunction(
+      "organizations",
+      "UpdateMySpecialtiesFunction",
+      "update-my-specialties",
+      "Replaces the signed-in doctor's specialties in a clinic.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/doctors/me/specialties",
+      "PUT",
+      updateMySpecialtiesFunction,
+      { member: true, resourceType: "CLINIC" },
+      UPDATE_MY_SPECIALTIES_ACCESS,
     );
 
     // Sólo el administrador de la sede o de su organización
