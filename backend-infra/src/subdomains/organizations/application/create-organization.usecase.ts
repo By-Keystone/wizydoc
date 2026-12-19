@@ -2,6 +2,7 @@ import type { ULID } from "ulid";
 import { z } from "zod";
 import { INVALID_REQUEST } from "../../../http/messages";
 import { idempotencyKey } from "../../../idempotency/idempotency-key";
+import { specialtySchema } from "../../../specialties";
 import { trimmedTextSchema } from "../../../trimmed-text";
 import type { IOrganizations } from "../domain/repository/organization.repository";
 import { createOwnerOrganization } from "../domain/organization.entity";
@@ -9,6 +10,8 @@ import type { IAccountOwners } from "./ports/account-owners.port";
 import type { IIdempotentResponses } from "./ports/idempotent-responses.port";
 
 export const CREATE_ORGANIZATION_ROUTE = "POST /api/organizations";
+
+const MISSING_SPECIALTY = "Elige tu especialidad.";
 
 export const createOrganizationInputSchema = z.object(
   {
@@ -23,11 +26,14 @@ export const createOrganizationInputSchema = z.object(
       missing: "Escribe la dirección de tu consultorio.",
       tooLong: "La dirección no puede tener más de 200 caracteres.",
     }),
-    specialty: trimmedTextSchema({
-      maxLength: 100,
-      missing: "Escribe tu especialidad.",
-      tooLong: "La especialidad no puede tener más de 100 caracteres.",
-    }),
+    // De la lista fija, como «Dónde atiendes»: así buscar médicos por
+    // especialidad funciona también con la del onboarding
+    // (docs/spec/onboarding-specialty-list/spec.md).
+    specialty: z
+      .string({ error: MISSING_SPECIALTY })
+      .trim()
+      .min(1, { error: MISSING_SPECIALTY })
+      .pipe(specialtySchema("Elige tu especialidad de la lista.")),
   },
   { error: INVALID_REQUEST },
 );
