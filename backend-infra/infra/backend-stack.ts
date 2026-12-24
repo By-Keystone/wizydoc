@@ -92,6 +92,15 @@ const BOOKING_USAGE_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "BOOKINGS#*"],
   "dynamodb:Query": ["MISSED_BOOKINGS#*"],
 };
+// Las citas de hoy de la sede: el paciente y el nombre del médico de cada
+// una, por su clave (docs/spec/clinic-today). Del índice, sólo la sede.
+const TODAY_APPOINTMENTS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["PATIENT#*", "USER#*"],
+};
+// Las métricas de la sede: el plan de la cuenta; lo demás, del índice.
+const CLINIC_METRICS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*"],
+};
 const REQUEST_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_CODE#*", "SIGN_UP_NOTICE#*"],
   "dynamodb:UpdateItem": ["EMAIL_SEND_ATTEMPTS#*"],
@@ -826,6 +835,49 @@ export class BackendStack extends Stack {
       { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
       BOOKING_USAGE_ACCESS,
     );
+
+    // Inicio de la sede, para cualquier miembro: las citas de hoy y las
+    // métricas (docs/spec/clinic-today).
+    const getTodayAppointmentsFunction = this.subdomainFunction(
+      "appointments",
+      "GetTodayAppointmentsFunction",
+      "get-today-appointments",
+      "Returns today's appointments of a clinic, only the doctor's own for a DOCTOR.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/appointments/today",
+      "GET",
+      getTodayAppointmentsFunction,
+      { member: true, resourceType: "CLINIC" },
+      TODAY_APPOINTMENTS_ACCESS,
+    );
+    const getClinicMetricsFunction = this.subdomainFunction(
+      "appointments",
+      "GetClinicMetricsFunction",
+      "get-clinic-metrics",
+      "Returns a clinic's metrics for the plans that include them.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/metrics",
+      "GET",
+      getClinicMetricsFunction,
+      { member: true, resourceType: "CLINIC" },
+      CLINIC_METRICS_ACCESS,
+    );
+    for (const clinicHomeFunction of [
+      getTodayAppointmentsFunction,
+      getClinicMetricsFunction,
+    ]) {
+      grantIndexQuery(clinicHomeFunction, database.table, ORGANIZATION_INDEX, [
+        "CLINIC#*",
+      ]);
+    }
 
     apiGateway.api.root
       .addResource("health")

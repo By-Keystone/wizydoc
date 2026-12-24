@@ -14,3 +14,9 @@ export const MISSED_BOOKING_FAILED =
   "No pudimos registrar la visita. Intenta de nuevo.";
 export const BOOKING_USAGE_FAILED =
   "No pudimos cargar el uso de citas del mes. Intenta de nuevo.";
+export const TODAY_APPOINTMENTS_FAILED =
+  "No pudimos cargar las citas de hoy. Intenta de nuevo.";
+export const CLINIC_METRICS_FAILED =
+  "No pudimos cargar las métricas de la sede. Intenta de nuevo.";
+export const CLINIC_METRICS_NOT_IN_PLAN =
+  "Tu plan no incluye las métricas de la sede.";

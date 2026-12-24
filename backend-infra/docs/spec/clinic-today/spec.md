@@ -37,7 +37,7 @@ terminado y ser miembro de la sede, con cualquier rol.
 | Código | Cuándo | Cuerpo |
 |---|---|---|
 | 200 | Siempre; la lista puede estar vacía. | `{ "appointments": [ … ] }`, ordenadas por hora |
-| 403 | No es miembro de la sede. | `{ "message": "No tienes permiso para hacer esto." }` |
+| 404 | No es miembro de la sede: como en toda ruta de sede, no dice si existe. | `{ "message": "No encontramos lo que buscas." }` |
 | 500 | Falla DynamoDB. | `{ "message": "No pudimos cargar las citas de hoy. Intenta de nuevo." }` |
 
 Cada cita:
@@ -70,7 +70,7 @@ Sólo en los planes que incluyen las métricas por sede: Clínica y Red
 |---|---|---|
 | 200 | El plan de la cuenta incluye las métricas. | `{ "appointments": 4, "doctors": 2, "memberships": 3 }` |
 | 402 | El plan de la cuenta (Gratis o Consultorio) no las incluye. | `{ "message": "Tu plan no incluye las métricas de la sede." }` |
-| 403 | No es miembro de la sede. | `{ "message": "No tienes permiso para hacer esto." }` |
+| 404 | No es miembro de la sede: como en toda ruta de sede, no dice si existe. | `{ "message": "No encontramos lo que buscas." }` |
 | 500 | Falla DynamoDB. | `{ "message": "No pudimos cargar las métricas de la sede. Intenta de nuevo." }` |
 
 - `appointments`: cuántas citas de hoy ve, con la misma regla que la lista.
@@ -97,7 +97,7 @@ Citas de hoy:
 - La respuesta no lleva el documento, el correo ni la fecha de nacimiento del
   paciente.
 - Sin citas, responde 200 con la lista vacía.
-- Quien no es miembro de la sede recibe 403.
+- Quien no es miembro de la sede recibe 404.
 
 Métricas:
 - En Clínica o Red, un `ADMIN` recibe las citas de hoy, los médicos con
@@ -106,7 +106,7 @@ Métricas:
 - En Gratis o Consultorio, responde 402 sin leer las citas.
 - Un médico sin horario no cuenta en `doctors`.
 - Quien sólo hereda de la organización no cuenta en `memberships`.
-- Quien no es miembro de la sede recibe 403.
+- Quien no es miembro de la sede recibe 404.
 
 ## Fuera de alcance
 
