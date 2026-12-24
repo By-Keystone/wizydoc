@@ -62,6 +62,20 @@ export const SIGN_UP_VERIFY_RATE_LIMIT: IpRateLimitSettings = {
   windowSeconds: 10 * 60,
 };
 
+// Recuperar la contraseña (docs/spec/password-reset): cada pedido manda un
+// correo, como el del registro, pero con su propio límite.
+export const PASSWORD_RESET_SEND_RATE_LIMIT: IpRateLimitSettings = {
+  itemType: "PASSWORD_RESET_SEND_ATTEMPTS",
+  maxAttempts: 3,
+  windowSeconds: 10 * 60,
+};
+
+export const PASSWORD_RESET_RATE_LIMIT: IpRateLimitSettings = {
+  itemType: "PASSWORD_RESET_ATTEMPTS",
+  maxAttempts: 5,
+  windowSeconds: 60,
+};
+
 export const SIGN_IN_RATE_LIMIT: IpRateLimitSettings = {
   itemType: "SIGN_IN_ATTEMPTS",
   maxAttempts: 5,

@@ -22,3 +22,9 @@ export const CHANGE_PASSWORD_FAILED =
   "No pudimos cambiar tu contraseña. Intenta de nuevo.";
 export const PASSWORD_CHANGED_WITHOUT_SIGN_OUT =
   "Cambiamos tu contraseña, pero no pudimos cerrar tus otras sesiones. Inicia sesión de nuevo con tu contraseña nueva.";
+export const PASSWORD_RESET_REQUEST_FAILED =
+  "No pudimos enviarte el enlace. Intenta de nuevo.";
+export const PASSWORD_RESET_FAILED =
+  "No pudimos guardar tu contraseña. Pide otro enlace.";
+export const PASSWORD_RESET_INVALID_TOKEN = "Este enlace ya no sirve.";
+export const PASSWORD_RESET_INVALID_TOKEN_CODE = "INVALID_TOKEN";

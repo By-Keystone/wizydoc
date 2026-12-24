@@ -210,6 +210,14 @@ export const signUpVerificationTokenPk = (
   tokenHash: string,
 ): SignUpVerificationTokenPk => `SIGN_UP_VERIFICATION#${tokenHash}`;
 
+/**
+ * El enlace pendiente para recuperar la contraseña: uno por usuario, en su
+ * propia partición para que IAM la pueda acotar (docs/spec/password-reset).
+ */
+export type PasswordResetPk = `PASSWORD_RESET#${string}`;
+export const passwordResetPk = (userId: string): PasswordResetPk =>
+  `PASSWORD_RESET#${userId}`;
+
 /** El aviso de «ya tienes cuenta», para no mandarlo dos veces seguidas. */
 export type SignUpNoticePk = `SIGN_UP_NOTICE#${string}`;
 export const signUpNoticePk = (email: string): SignUpNoticePk =>
