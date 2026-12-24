@@ -44,6 +44,13 @@ export function decodeSegment(segment: string): string | null {
   }
 }
 
+/**
+ * El id de un recurso como lo guarda el backend: el segmento llega
+ * codificado, y el cliente serverless lo vuelve a codificar al armar la ruta.
+ */
+export const segmentId = (segment: string): string =>
+  decodeSegment(segment) ?? segment;
+
 /** D-1 a D-3 de docs/features/panel-guard/plan.md. */
 async function loadServerlessWorkspace(
   workspace: Workspace,

@@ -1,13 +1,20 @@
 import { CalendarDays } from "lucide-react";
 import { AppointmentStatusBadge } from "@/components/common/appointment-status-badge";
 import { clinicApi } from "@/lib/api/clinic";
+import { serverlessClinicsApi } from "@/lib/api/clinics/serverless";
+import { segmentId } from "@/lib/auth/load-workspace";
+import { isServerlessBackend } from "@/lib/backend";
 
 interface Props {
   resourceId: string;
 }
 
 export async function TodayAppointments({ resourceId }: Props) {
-  const appointments = await clinicApi.getTodayAppointments(resourceId);
+  // Sin `catch`, como con el api viejo: un fallo lo muestra el `error.tsx` de
+  // la página (docs/features/inicio-sede-citas-metricas/plan.md, D-2).
+  const appointments = isServerlessBackend()
+    ? await serverlessClinicsApi.todayAppointments(segmentId(resourceId))
+    : await clinicApi.getTodayAppointments(resourceId);
 
   return (
     <section className="mt-8 rounded-xl border border-gray-200 bg-white">

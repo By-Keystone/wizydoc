@@ -56,6 +56,28 @@ const REJECTED_PATIENT_MESSAGE = "Revisa tu fecha de nacimiento";
 const closedBookingClinics = new Set();
 // Las especialidades del dueño en la sede del onboarding.
 const specialtiesByEmail = new Map();
+const TODAY_APPOINTMENTS = [
+  {
+    id: "cita-hoy-1",
+    scheduledAt: "2026-12-23T14:00:00.000Z",
+    time: "09:00",
+    durationMinutes: 30,
+    status: "PENDING",
+    specialty: "Pediatría",
+    patient: { name: "Luis", lastName: "Ramos", phone: "+51987654321" },
+    doctor: { name: "Ana", lastName: "Dueña", displayName: "Dra. Dueña" },
+  },
+  {
+    id: "cita-hoy-2",
+    scheduledAt: "2026-12-23T16:00:00.000Z",
+    time: "11:00",
+    durationMinutes: 30,
+    status: "CANCELLED",
+    specialty: "Pediatría",
+    patient: { name: "Rosa", lastName: "Quispe", phone: "+51911222333" },
+    doctor: { name: "Ana", lastName: "Dueña", displayName: "Dra. Dueña" },
+  },
+];
 // Inicio de la sede: con `medico` en el correo, el dueño entra a su sede como
 // médico sin `ADMIN`; con `tope`, su cuenta llegó al tope del mes.
 const isClinicDoctorOnly = (email) => email.includes("medico");
@@ -688,6 +710,43 @@ const server = createServer(async (request, response) => {
     });
   }
 
+  // Inicio de la sede (docs/features/inicio-sede-citas-metricas): las citas
+  // de hoy de la sede del onboarding y sus métricas. Las métricas son de
+  // Clínica: las tiene quien lleva `clinica` en el correo; el resto es Gratis
+  // y recibe 402, como backend-infra.
+  const clinicHomePath =
+    /^\/api\/clinics\/([^/]+)\/(metrics|appointments\/today)$/.exec(
+      url.pathname,
+    );
+  if (request.method === "GET" && clinicHomePath) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    if (decodeURIComponent(clinicHomePath[1]) !== `clinic-${sessionEmail}`) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    if (clinicHomePath[2] === "metrics") {
+      if (!sessionEmail.includes("clinica")) {
+        return sendJson(response, 402, {
+          message: "Tu plan no incluye las métricas de la sede.",
+        });
+      }
+      return sendJson(
+        response,
+        200,
+        isClinicDoctorOnly(sessionEmail)
+          ? { appointments: 1 }
+          : { appointments: 2, doctors: 1, memberships: 2 },
+      );
+    }
+    return sendJson(response, 200, {
+      appointments: sessionEmail.includes("sincitas") ? [] : TODAY_APPOINTMENTS,
+    });
+  }
+
   // El uso del mes de Inicio de la sede (docs/features/inicio-sede-uso-mes):
   // 8 de 10 en Gratis; con `tope` en el correo, 10 de 10 y 3 reservas
   // perdidas. Como la policy, sólo para el `ADMIN` de su sede.
@@ -710,6 +769,18 @@ const server = createServer(async (request, response) => {
       });
     }
     const atCap = reachedCap(sessionEmail);
+    if (sessionEmail.includes("clinica")) {
+      return sendJson(response, 200, {
+        plan: "CLINICA",
+        monthlyCap: 600,
+        month: "2026-12",
+        renewsOn: "2027-01-01",
+        bookedThisMonth: 8,
+        missedThisMonth: 0,
+        nextPlan: { plan: "RED", monthlyCap: null },
+        patientContact: null,
+      });
+    }
     return sendJson(response, 200, {
       plan: "FREE",
       monthlyCap: 10,
