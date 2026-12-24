@@ -83,10 +83,11 @@ test("el administrador de la sede ve Inicio sin error, con la tarjeta de uso del
   await expect(
     page.getByRole("button", { name: "Copiar link de reservas" }),
   ).toBeVisible();
-  // El contacto de la sede todavía no se guarda en el backend nuevo (D-4).
+  // Desde docs/features/contacto-sede-serverless, el administrador puede
+  // agregar el número para sus pacientes.
   await expect(
     page.getByRole("button", { name: /Agregar número/ }),
-  ).toHaveCount(0);
+  ).toBeVisible();
 });
 
 test("con reservas perdidas, la tarjeta dice «Este mes, N pacientes intentaron reservar y no pudieron»", async ({
@@ -314,4 +315,92 @@ test("en Clínica, un médico sin rol ADMIN ve sólo la tarjeta «Citas de hoy»
   await expect(statCard(page, "Citas de hoy")).toContainText("1");
   await expect(statCard(page, "Médicos")).toHaveCount(0);
   await expect(statCard(page, "Usuarios")).toHaveCount(0);
+});
+
+// El «WhatsApp o teléfono para pacientes»
+// (docs/features/contacto-sede-serverless). Con `tope`, el link está cerrado y
+// la tarjeta dice qué ven los pacientes.
+async function addPatientContact(page: Page, phone: string) {
+  await page.getByRole("button", { name: "Agregar número" }).click();
+  await page
+    .getByLabel("WhatsApp o teléfono para pacientes", { exact: true })
+    .fill(phone);
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+}
+
+test("el administrador agrega un número desde Inicio y la tarjeta muestra el número que ven sus pacientes", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedetopenumero");
+  await finishOnboarding(page, email, "Guardar horario");
+  await openClinicHome(page, email);
+  await expect(page.getByText(/ningún número para contactarte/)).toBeVisible();
+
+  await addPatientContact(page, "987 654 321");
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByText(/Tus pacientes ven el aviso .* y el número 987 654 321/),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/y el número 987 654 321/)).toBeVisible();
+});
+
+test("un número inválido muestra el mensaje del backend bajo el campo y el diálogo sigue abierto", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedetopeinvalido");
+  await finishOnboarding(page, email, "Guardar horario");
+  await openClinicHome(page, email);
+
+  await addPatientContact(page, "12345");
+
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByText(
+      "Escribe un celular de 9 dígitos que empiece con 9, o un fijo con su código de ciudad.",
+    ),
+  ).toBeVisible();
+  await expect(
+    dialog.getByLabel("WhatsApp o teléfono para pacientes", { exact: true }),
+  ).toHaveValue("12345");
+});
+
+test("con el link cerrado por el tope, el paciente ve el número guardado", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedetopepaciente");
+  await finishOnboarding(page, email, "Guardar horario");
+  await openClinicHome(page, email);
+  await addPatientContact(page, "912 345 678");
+  await expect(page.getByText(/y el número 912 345 678/)).toBeVisible();
+
+  // Sin codificar: el id de la sede del falso backend lleva el correo, y los
+  // de verdad son ULID.
+  await page.goto(`/clinic/clinic-${email}/create-appointment`);
+
+  await expect(
+    page.getByText(
+      "Este consultorio no está recibiendo reservas en línea por ahora",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText(/912 345 678/)).toBeVisible();
+});
+
+test("el administrador cambia el número y, si lo deja vacío, lo quita", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedetopequitar");
+  await finishOnboarding(page, email, "Guardar horario");
+  await openClinicHome(page, email);
+  await addPatientContact(page, "987 654 321");
+  await expect(page.getByText(/y el número 987 654 321/)).toBeVisible();
+
+  await page.getByRole("button", { name: /Cambiar/ }).click();
+  await page
+    .getByLabel("WhatsApp o teléfono para pacientes", { exact: true })
+    .fill("");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+
+  await expect(page.getByText(/ningún número para contactarte/)).toBeVisible();
 });

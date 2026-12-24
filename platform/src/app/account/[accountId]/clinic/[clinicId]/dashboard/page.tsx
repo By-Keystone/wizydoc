@@ -170,7 +170,6 @@ function CopyLinkOnly({
           usage={usage}
           clinicId={clinicId}
           isClinicBookable={false}
-          canEditPatientContact={!isServerlessBackend()}
         />
       )}
     </div>
@@ -233,7 +232,6 @@ async function BookingSetup({
           usage={usage}
           clinicId={clinicId}
           isClinicBookable={isClinicBookable}
-          canEditPatientContact={!isServerlessBackend()}
         />
       )}
     </div>
