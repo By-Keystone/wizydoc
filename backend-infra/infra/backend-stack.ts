@@ -92,6 +92,11 @@ const BOOKING_USAGE_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "BOOKINGS#*"],
   "dynamodb:Query": ["MISSED_BOOKINGS#*"],
 };
+// El número de la sede para sus pacientes (docs/spec/clinic-patient-contact):
+// sólo el ítem de la sede, que la policy ya puede leer.
+const UPDATE_CLINIC_PHONE_ACCESS: TableAccess = {
+  "dynamodb:UpdateItem": ["CLINIC#*"],
+};
 // Las citas de hoy de la sede: el paciente y el nombre del médico de cada
 // una, por su clave (docs/spec/clinic-today). Del índice, sólo la sede.
 const TODAY_APPOINTMENTS_ACCESS: TableAccess = {
@@ -834,6 +839,25 @@ export class BackendStack extends Stack {
       getBookingUsageFunction,
       { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
       BOOKING_USAGE_ACCESS,
+    );
+
+    // El «WhatsApp o teléfono para pacientes»: sólo el administrador de la
+    // sede o de su organización (docs/spec/clinic-patient-contact).
+    const updateClinicPhoneFunction = this.subdomainFunction(
+      "organizations",
+      "UpdateClinicPhoneFunction",
+      "update-clinic-phone",
+      "Saves or removes the phone a clinic shows its patients.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/patient-contact",
+      "PUT",
+      updateClinicPhoneFunction,
+      { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
+      UPDATE_CLINIC_PHONE_ACCESS,
     );
 
     // Inicio de la sede, para cualquier miembro: las citas de hoy y las

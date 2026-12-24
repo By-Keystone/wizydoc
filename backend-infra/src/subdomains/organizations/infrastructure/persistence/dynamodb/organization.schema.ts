@@ -50,6 +50,8 @@ export interface ClinicDynamoDBSchema {
   OrganizationId: ULID;
   Name: string;
   Address: string;
+  /** El «WhatsApp o teléfono para pacientes», con +51 (clinic-patient-contact). */
+  Phone?: string;
   // GSI1: las sedes de una organización. GSI2: las sedes de una cuenta.
   GSI1PK: OrganizationPk;
   GSI1SK: ClinicPk;
