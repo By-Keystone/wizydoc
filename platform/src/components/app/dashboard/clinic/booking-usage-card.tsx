@@ -26,11 +26,6 @@ interface Props {
   usage: BookingUsage;
   clinicId: string;
   isClinicBookable: boolean;
-  /**
-   * `false` con `serverless`: el backend nuevo todavía no guarda el contacto
-   * de la sede (docs/features/inicio-sede-uso-mes/plan.md, D-4).
-   */
-  canEditPatientContact?: boolean;
 }
 
 const CARD_BUTTON_CLASS = "min-h-10 w-full gap-1.5 sm:min-h-0 sm:w-auto";
@@ -137,11 +132,9 @@ function AddNumberButton({
 function PatientsSeeNotice({
   usage,
   clinicId,
-  canEdit,
 }: {
   usage: BookingUsage;
   clinicId: string;
-  canEdit: boolean;
 }) {
   const notice = (
     <span className="font-medium text-brand-ink">«{PATIENT_NOTICE}»</span>
@@ -158,21 +151,16 @@ function PatientsSeeNotice({
             </span>
             .
           </p>
-          {canEdit && (
-            <PatientContactDialog
-              clinicId={clinicId}
-              patientContact={usage.patientContact}
-              trigger={
-                <button
-                  type="button"
-                  className={cn(TEXT_LINK_CLASS, "shrink-0")}
-                >
-                  Cambiar
-                  <span className="sr-only"> el número para tus pacientes</span>
-                </button>
-              }
-            />
-          )}
+          <PatientContactDialog
+            clinicId={clinicId}
+            patientContact={usage.patientContact}
+            trigger={
+              <button type="button" className={cn(TEXT_LINK_CLASS, "shrink-0")}>
+                Cambiar
+                <span className="sr-only"> el número para tus pacientes</span>
+              </button>
+            }
+          />
         </>
       ) : (
         <>
@@ -180,9 +168,7 @@ function PatientsSeeNotice({
             Tus pacientes ven el aviso {notice} y ningún número para
             contactarte.
           </p>
-          {canEdit && (
-            <AddNumberButton clinicId={clinicId} className="mt-3 sm:mt-0" />
-          )}
+          <AddNumberButton clinicId={clinicId} className="mt-3 sm:mt-0" />
         </>
       )}
     </div>
@@ -214,12 +200,7 @@ function MissedBookingsNotice({ count }: { count: number }) {
   );
 }
 
-export function BookingUsageCard({
-  usage,
-  clinicId,
-  isClinicBookable,
-  canEditPatientContact = true,
-}: Props) {
+export function BookingUsageCard({ usage, clinicId, isClinicBookable }: Props) {
   const level = usageLevel(usage);
   if (level === null || usage.monthlyCap === null) return null;
 
@@ -304,7 +285,7 @@ export function BookingUsageCard({
             </div>
           </div>
         </div>
-        {!usage.patientContact && canEditPatientContact && (
+        {!usage.patientContact && (
           <div className="mt-4 flex flex-col gap-3 border-t border-gray-100 pt-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <p className="text-sm text-brand-gray">
               Agrega un número para que tus pacientes puedan contactarte cuando
@@ -338,11 +319,7 @@ export function BookingUsageCard({
         <MissedBookingsNotice count={usage.missedThisMonth} />
       )}
       {isClinicBookable && (
-        <PatientsSeeNotice
-          usage={usage}
-          clinicId={clinicId}
-          canEdit={canEditPatientContact}
-        />
+        <PatientsSeeNotice usage={usage} clinicId={clinicId} />
       )}
       <div className="mt-4">
         <RequestPlanButton

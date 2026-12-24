@@ -86,6 +86,16 @@ export const serverlessClinicsApi = {
     });
     return clinicMetricsSchema.parse(await response.json());
   },
+  /**
+   * Guarda o quita (`null`) el número de la sede para sus pacientes; sólo
+   * para su `ADMIN` (docs/features/contacto-sede-serverless).
+   */
+  updatePatientContact: (clinicId: string, patientContact: string | null) =>
+    backendFetch(clinicPath(clinicId, "patient-contact"), {
+      method: "PUT",
+      body: { patientContact },
+      session: true,
+    }),
   /** Las citas de hoy de la sede; un `DOCTOR` recibe sólo las suyas. */
   todayAppointments: async (clinicId: string): Promise<ClinicAppointment[]> => {
     const response = await backendFetch(

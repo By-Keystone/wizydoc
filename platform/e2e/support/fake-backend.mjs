@@ -56,6 +56,16 @@ const REJECTED_PATIENT_MESSAGE = "Revisa tu fecha de nacimiento";
 const closedBookingClinics = new Set();
 // Las especialidades del dueño en la sede del onboarding.
 const specialtiesByEmail = new Map();
+// El «WhatsApp o teléfono para pacientes» por sede
+// (docs/features/contacto-sede-serverless).
+const phoneByClinic = new Map();
+const INVALID_CLINIC_PHONE =
+  "Escribe un celular de 9 dígitos que empiece con 9, o un fijo con su código de ciudad.";
+// Sólo los celulares de las reglas de backend-infra: basta para las pruebas.
+const normalizeClinicPhone = (raw) => {
+  const digits = raw.replace(/\D/g, "").replace(/^51(?=\d{9}$)/, "");
+  return /^9\d{8}$/.test(digits) ? `+51${digits}` : null;
+};
 const TODAY_APPOINTMENTS = [
   {
     id: "cita-hoy-1",
@@ -747,6 +757,39 @@ const server = createServer(async (request, response) => {
     });
   }
 
+  const phonePath = /^\/api\/clinics\/([^/]+)\/patient-contact$/.exec(
+    url.pathname,
+  );
+  if (request.method === "PUT" && phonePath) {
+    const body = await readBody(request);
+    requests.push({ path: url.pathname, email: sessionEmail ?? "", body });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const clinicId = decodeURIComponent(phonePath[1]);
+    if (clinicId !== `clinic-${sessionEmail}`) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    if (isClinicDoctorOnly(sessionEmail)) {
+      return sendJson(response, 403, {
+        message: "No tienes permiso para hacer esto.",
+      });
+    }
+    const raw = body?.patientContact;
+    if (raw === null || (typeof raw === "string" && raw.trim() === "")) {
+      phoneByClinic.delete(clinicId);
+      return sendJson(response, 200, { patientContact: null });
+    }
+    const phone = typeof raw === "string" ? normalizeClinicPhone(raw) : null;
+    if (!phone) {
+      return sendJson(response, 400, { message: INVALID_CLINIC_PHONE });
+    }
+    phoneByClinic.set(clinicId, phone);
+    return sendJson(response, 200, { patientContact: phone });
+  }
+
   // El uso del mes de Inicio de la sede (docs/features/inicio-sede-uso-mes):
   // 8 de 10 en Gratis; con `tope` en el correo, 10 de 10 y 3 reservas
   // perdidas. Como la policy, sólo para el `ADMIN` de su sede.
@@ -778,7 +821,7 @@ const server = createServer(async (request, response) => {
         bookedThisMonth: 8,
         missedThisMonth: 0,
         nextPlan: { plan: "RED", monthlyCap: null },
-        patientContact: null,
+        patientContact: phoneByClinic.get(`clinic-${sessionEmail}`) ?? null,
       });
     }
     return sendJson(response, 200, {
@@ -789,7 +832,7 @@ const server = createServer(async (request, response) => {
       bookedThisMonth: atCap ? 10 : 8,
       missedThisMonth: atCap ? 3 : 0,
       nextPlan: { plan: "CONSULTORIO", monthlyCap: 150 },
-      patientContact: null,
+      patientContact: phoneByClinic.get(`clinic-${sessionEmail}`) ?? null,
     });
   }
 
@@ -804,7 +847,13 @@ const server = createServer(async (request, response) => {
   if (bookingPath) {
     const body =
       request.method === "POST" ? await readBody(request) : undefined;
-    const clinicId = decodeURIComponent(bookingPath[1] ?? body?.clinicId ?? "");
+    // Los ids de la sede del onboarding llevan el correo, y la página del
+    // paciente no decodifica el segmento (con ULID no hace falta): llega
+    // codificado dos veces. Para quien lo codifica una sola vez, como el
+    // panel, la segunda decodificación no cambia nada: el id ya no lleva `%`.
+    const clinicId = decodeURIComponent(
+      decodeURIComponent(bookingPath[1] ?? body?.clinicId ?? ""),
+    );
     const route = bookingPath[2] ?? (bookingPath[1] ? "" : "/appointments");
     requests.push({
       path: url.pathname,
@@ -849,9 +898,11 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && route === "/status") {
       return sendJson(response, 200, {
         isAcceptingBookings: !isClosed,
-        // La sede del onboarding no tiene contacto, como en el uso del mes.
-        patientContact:
-          isClosed && !ownerEmail ? BOOKING_PATIENT_CONTACT : null,
+        // La sede del onboarding, el número que guardó su administrador.
+        patientContact: isClosed
+          ? (phoneByClinic.get(clinicId) ??
+            (ownerEmail ? null : BOOKING_PATIENT_CONTACT))
+          : null,
       });
     }
     if (request.method === "GET" && route.endsWith("/slots")) {
