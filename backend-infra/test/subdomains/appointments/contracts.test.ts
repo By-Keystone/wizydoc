@@ -11,6 +11,7 @@ import { DynamoDBAccountPlans } from "../../../src/subdomains/appointments/infra
 import { DynamoDBOwnerContacts } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/owner-contacts";
 import { DoctorSpecialtiesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/doctor-specialties.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
+import { DynamoDBClinicDay } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/clinic-day";
 import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
 import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
 import { createOwnerOrganization } from "../../../src/subdomains/organizations/domain/organization.entity";
@@ -94,6 +95,33 @@ test("appointments lee, en el índice de la sede, la membership DOCTOR que escri
   assert.equal(doctorItem.GSI1PK, values[":clinic"]);
   assert.ok(doctorItem.GSI1SK.startsWith(String(values[":prefix"])));
   assert.deepEqual(found, [{ userId: user.id, specialties: ["Pediatría"] }]);
+});
+
+test("las métricas cuentan, en el índice de la sede, las memberships directas que escribe organizations", async () => {
+  const clinicItems = memberships
+    .map(fromMembershipToDynamo)
+    .filter(({ GSI1PK }) => GSI1PK === `CLINIC#${clinic.id}`);
+  // La membership ADMIN de la organización no está bajo la sede: quien sólo
+  // hereda de la organización no cuenta.
+  const organizationItem = memberships
+    .map(fromMembershipToDynamo)
+    .find(({ ResourceType }) => ResourceType === "ORGANIZATION");
+  assert.ok(organizationItem);
+  assert.notEqual(organizationItem.GSI1PK, `CLINIC#${clinic.id}`);
+  assert.equal(clinicItems.length, memberships.length - 1);
+  const { client, inputs } = sequenceClient({ Items: clinicItems });
+
+  const count = await new DynamoDBClinicDay(client, "MainTable").countMembers(
+    clinic.id,
+  );
+
+  const [query] = inputs as QueryCommandInput[];
+  const values = query.ExpressionAttributeValues ?? {};
+  for (const item of clinicItems) {
+    assert.equal(item.GSI1PK, values[":clinic"]);
+    assert.ok(item.GSI1SK.startsWith(String(values[":prefix"])));
+  }
+  assert.equal(count, clinicItems.length);
 });
 
 test("appointments lee, en el índice de la sede y por su clave, el horario que escribe doctors", async () => {

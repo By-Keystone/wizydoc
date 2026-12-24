@@ -112,6 +112,13 @@ export const appointmentGsiSk = (
   appointmentId: string,
 ): AppointmentGsiSk =>
   `APPOINTMENT#${scheduledAt.toISOString()}#${appointmentId}`;
+/**
+ * El límite de un rango de citas por instante, sólo para consultar: nunca se
+ * escribe. Sin el `#<id>`, ordena antes que toda cita que empieza en ese
+ * instante.
+ */
+export const appointmentGsiSkBound = (instant: Date): string =>
+  `APPOINTMENT#${instant.toISOString()}`;
 
 /**
  * El horario de un médico en una sede, tomado por una cita: que exista impide

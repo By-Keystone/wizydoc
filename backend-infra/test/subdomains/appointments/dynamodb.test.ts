@@ -17,6 +17,8 @@ import {
 } from "../../../src/subdomains/appointments/domain/patient.entity";
 import type { Booking } from "../../../src/subdomains/appointments/domain/repository/appointment.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
+import { DynamoDBClinicDay } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/clinic-day";
+import { fromAppointmentToDynamo } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.mappers";
 import { visitorIdSchema } from "../../../src/subdomains/appointments/domain/visitor-id";
 import { DynamoDBMissedBookings } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/missed-bookings";
 import { AppointmentRepository } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.repository";
@@ -521,4 +523,104 @@ test("las reservas perdidas de la cuenta en el mes se cuentan en toda su partici
   assert.equal(first.Select, "COUNT");
   assert.equal(first.ConsistentRead, true);
   assert.deepEqual(second.ExclusiveStartKey, { PK: "x", SK: "y" });
+});
+
+test("las citas del día salen del índice de la sede en [desde, hasta), sumando las páginas y sólo con ítems de cita", async () => {
+  const from = new Date("2026-12-15T05:00:00.000Z");
+  const to = new Date("2026-12-16T05:00:00.000Z");
+  const item = fromAppointmentToDynamo(appointment);
+  const { client, inputs } = sequenceClient(
+    { Items: [item], LastEvaluatedKey: { GSI1PK: `CLINIC#${CLINIC}` } },
+    { Items: [{ ...item, ItemType: "OTHER" }] },
+  );
+
+  const found = await new DynamoDBClinicDay(
+    client,
+    "MainTable",
+  ).findAppointments(CLINIC, from, to);
+
+  assert.deepEqual(found, [
+    {
+      id: appointment.id,
+      doctorUserId: DOCTOR,
+      patientId: newPatient.id,
+      specialty: "Pediatría",
+      wallTime: "09:00",
+      scheduledAt: appointment.scheduledAt,
+      durationMinutes: 30,
+      status: "PENDING",
+    },
+  ]);
+  const [first, second] = inputs as QueryCommandInput[];
+  assert.equal(first.IndexName, "GSI1");
+  assert.equal(
+    first.KeyConditionExpression,
+    "#GSI1PK = :clinic AND #GSI1SK BETWEEN :from AND :to",
+  );
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":clinic": `CLINIC#${CLINIC}`,
+    ":from": "APPOINTMENT#2026-12-15T05:00:00.000Z",
+    ":to": "APPOINTMENT#2026-12-16T05:00:00.000Z",
+  });
+  assert.ok(second.ExclusiveStartKey);
+  // Una cita que empieza justo en `to` ordena después del límite: queda fuera.
+  const startingAtTo = fromAppointmentToDynamo({
+    ...appointment,
+    scheduledAt: to,
+  });
+  assert.ok(
+    startingAtTo.GSI1SK > String(first.ExpressionAttributeValues?.[":to"]),
+  );
+});
+
+test("de la ficha, la lista de hoy lee sólo el nombre, el apellido y el teléfono", async () => {
+  const { client, inputs } = capturingClient({
+    response: {
+      Item: {
+        ItemType: "PATIENT",
+        Name: "Lucía",
+        LastName: "Torres",
+        Phone: "+51987654321",
+      },
+    },
+  });
+
+  const patient = await new DynamoDBClinicDay(client, "MainTable").findPatient(
+    newPatient.id,
+  );
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: `PATIENT#${newPatient.id}`, SK: "!" });
+  assert.deepEqual(Object.values(get.ExpressionAttributeNames ?? {}).sort(), [
+    "ItemType",
+    "LastName",
+    "Name",
+    "Phone",
+  ]);
+  assert.deepEqual(patient, {
+    name: "Lucía",
+    lastName: "Torres",
+    phone: "+51987654321",
+  });
+});
+
+test("los miembros de la sede se cuentan en el índice, sólo los ítems de membership, sumando las páginas", async () => {
+  const { client, inputs } = sequenceClient(
+    {
+      Items: [{ ItemType: "MEMBERSHIP" }, { ItemType: "MEMBERSHIP" }],
+      LastEvaluatedKey: { GSI1PK: `CLINIC#${CLINIC}` },
+    },
+    { Items: [{ ItemType: "MEMBERSHIP" }, { ItemType: "OTHER" }] },
+  );
+
+  const count = await new DynamoDBClinicDay(client, "MainTable").countMembers(
+    CLINIC,
+  );
+
+  assert.equal(count, 3);
+  const [first] = inputs as QueryCommandInput[];
+  assert.deepEqual(first.ExpressionAttributeValues, {
+    ":clinic": `CLINIC#${CLINIC}`,
+    ":prefix": "MEMBER#",
+  });
 });

@@ -149,9 +149,11 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/booking/clinics/{clinicId}",
       "/api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
       "/api/booking/clinics/{clinicId}/status",
+      "/api/clinics/{resourceId}/appointments/today",
       "/api/clinics/{resourceId}/booking-usage",
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/clinics/{resourceId}/doctors/me/specialties",
+      "/api/clinics/{resourceId}/metrics",
       "/api/me",
       "/api/organizations",
       "/api/organizations/{resourceId}/summary",
@@ -248,6 +250,18 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
   assert.deepEqual(accessByAction(template, "GetBookingUsageFunction"), {
     "dynamodb:Query": ["USER#*", "MISSED_BOOKINGS#*"],
     "dynamodb:GetItem": ["CLINIC#*", "ACCOUNT#*", "BOOKINGS#*"],
+  });
+  // Inicio de la sede (docs/spec/clinic-today): la policy de sede, más el
+  // paciente y el médico de cada cita, o el plan; del índice, sólo la sede.
+  assert.deepEqual(accessByAction(template, "GetTodayAppointmentsFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["CLINIC#*", "PATIENT#*", "USER#*"],
+    "dynamodb:Query (índice)": ["CLINIC#*"],
+  });
+  assert.deepEqual(accessByAction(template, "GetClinicMetricsFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["CLINIC#*", "ACCOUNT#*"],
+    "dynamodb:Query (índice)": ["CLINIC#*"],
   });
   assert.deepEqual(accessByAction(template, "ListOrganizationsFunction"), {
     "dynamodb:Query": ["USER#*"],
@@ -604,6 +618,8 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "SaveScheduleFunction",
     "GetScheduleFunction",
     "GetBookingUsageFunction",
+    "GetTodayAppointmentsFunction",
+    "GetClinicMetricsFunction",
     "GetMySpecialtiesFunction",
     "UpdateMySpecialtiesFunction",
     "ListSpecialtiesFunction",

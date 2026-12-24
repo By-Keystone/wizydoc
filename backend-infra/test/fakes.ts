@@ -10,6 +10,11 @@ import type {
   DoctorName,
   IBookingDirectory,
 } from "../src/subdomains/appointments/application/ports/booking-directory.port";
+import type {
+  ClinicDayAppointment,
+  ClinicDayPatient,
+  IClinicDay,
+} from "../src/subdomains/appointments/application/ports/clinic-day.port";
 import type { ScheduleBlock } from "../src/subdomains/appointments/domain/slots";
 import type { IAccountPlans } from "../src/subdomains/appointments/application/ports/account-plans.port";
 import type {
@@ -1046,6 +1051,39 @@ export class InMemoryBookingDirectory implements IBookingDirectory {
   async findDoctorName(userId: string) {
     this.check();
     return this.names.get(userId);
+  }
+}
+
+// Las citas de un día de la sede como las da GSI1: por sede, en [desde, hasta)
+// y ordenadas por su instante.
+export class InMemoryClinicDay implements IClinicDay {
+  readonly appointments: (ClinicDayAppointment & { clinicId: string })[] = [];
+  readonly patients = new Map<string, ClinicDayPatient>();
+  // Por sede: las memberships directas, de cualquier rol.
+  readonly members = new Map<string, number>();
+  readonly reads: string[] = [];
+
+  async findAppointments(clinicId: string, from: Date, to: Date) {
+    this.reads.push(`appointments ${clinicId}`);
+    return this.appointments
+      .filter(
+        (appointment) =>
+          appointment.clinicId === clinicId &&
+          appointment.scheduledAt >= from &&
+          appointment.scheduledAt < to,
+      )
+      .sort((a, b) => a.scheduledAt.getTime() - b.scheduledAt.getTime())
+      .map(({ clinicId: _clinicId, ...appointment }) => appointment);
+  }
+
+  async findPatient(patientId: string) {
+    this.reads.push(`patient ${patientId}`);
+    return this.patients.get(patientId);
+  }
+
+  async countMembers(clinicId: string) {
+    this.reads.push(`members ${clinicId}`);
+    return this.members.get(clinicId) ?? 0;
   }
 }
 
