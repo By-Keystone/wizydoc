@@ -16,6 +16,8 @@ import { doctorsApi } from "@/lib/api/doctors";
 import { ApiError } from "@/lib/api/errors";
 import { userMembershipsApi } from "@/lib/api/memberships";
 import { serverlessMembershipsApi } from "@/lib/api/memberships/serverless";
+import { scheduleApi } from "@/lib/api/schedule";
+import { serverlessSpecialtiesApi } from "@/lib/api/specialties/serverless";
 import { usersApi } from "@/lib/api/user";
 import { decodeSegment } from "@/lib/auth/load-workspace";
 import { getMe } from "@/lib/auth/me";
@@ -113,10 +115,29 @@ async function loadBookingUsage(
   }
 }
 
+async function loadServerlessFirstSteps(
+  clinicId: string,
+): Promise<FirstStepsData> {
+  const id = segmentId(clinicId);
+  const [{ specialties, canEdit }, schedule] = await Promise.all([
+    serverlessSpecialtiesApi.mine(id),
+    scheduleApi.getMine(id),
+  ]);
+  return {
+    specialties,
+    // `null` es que todavía no lo guardó.
+    hasSchedule: (schedule?.length ?? 0) > 0,
+    canEditSpecialties: canEdit,
+  };
+}
+
 async function loadFirstSteps(
   clinicId: string,
 ): Promise<FirstStepsData | null> {
   try {
+    // Si una de las dos lecturas falla, el respaldo de `CopyLinkOnly`: no una
+    // guía a medias (docs/features/primeros-pasos-serverless/plan.md, D-2).
+    if (isServerlessBackend()) return await loadServerlessFirstSteps(clinicId);
     const [profile, availability] = await Promise.all([
       usersApi.getMyProfile(),
       availabilityApi.getMyAvailability(clinicId),
@@ -181,11 +202,6 @@ async function BookingSetup({
     (doctor) => doctor.doctorProfileId === doctorId,
   );
   const needsFirstSteps = isAttending && !isListed;
-  // La guía necesita las especialidades del médico en la sede, que el backend
-  // nuevo todavía no lee: se ve el respaldo de hoy (D-4).
-  if (needsFirstSteps && isServerlessBackend()) {
-    return <CopyLinkOnly clinicId={clinicId} usage={usage} />;
-  }
   const firstSteps = needsFirstSteps ? await loadFirstSteps(clinicId) : null;
   if (needsFirstSteps && !firstSteps) {
     return <CopyLinkOnly clinicId={clinicId} usage={usage} />;
