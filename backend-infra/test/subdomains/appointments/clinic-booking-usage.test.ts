@@ -12,6 +12,7 @@ import {
   buildUser,
   InMemoryAccountPlans,
   InMemoryAppointments,
+  InMemoryBookingDirectory,
   InMemoryClinicOrganizations,
   InMemoryMissedBookings,
   InMemoryUsers,
@@ -54,6 +55,7 @@ const usageFlow = ({
   if (plan) plans.plans.set(ACCOUNT, plan);
   const appointments = new InMemoryAppointments();
   const missedBookings = new InMemoryMissedBookings();
+  const directory = new InMemoryBookingDirectory();
   const missed = (clinicId: string, at: Date, accountId = ACCOUNT) =>
     missedBookings.recorded.push({
       accountId,
@@ -64,6 +66,7 @@ const usageFlow = ({
   return {
     appointments,
     missedBookings,
+    directory,
     missed,
     call: async () => {
       const response = await handleGetBookingUsage(
@@ -78,6 +81,7 @@ const usageFlow = ({
             plans,
             appointments,
             missedBookings,
+            directory,
             () => now,
           ),
         },
@@ -186,10 +190,21 @@ test("en Red, monthlyCap y nextPlan son null; en Clínica, nextPlan es Red con m
   assert.deepEqual(clinica.body.nextPlan, { plan: "RED", monthlyCap: null });
 });
 
-test("patientContact es null", async () => {
-  const { body } = await usageFlow().call();
+// Desde docs/spec/clinic-patient-contact, el número de la sede.
+test("patientContact es el número de la sede, o null si no lo tiene", async () => {
+  const flow = usageFlow();
+  assert.equal((await flow.call()).body.patientContact, null);
 
-  assert.equal(body.patientContact, null);
+  flow.directory.clinics.set(SEDE, {
+    id: SEDE,
+    name: "Sede Miraflores",
+    address: "Av. Larco 123",
+    accountId: ACCOUNT,
+    organizationId: ORG,
+    patientContact: "+51987654321",
+  });
+
+  assert.equal((await flow.call()).body.patientContact, "+51987654321");
 });
 
 test("si falla DynamoDB, responde 500 con su mensaje", async (context) => {

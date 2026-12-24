@@ -7,9 +7,11 @@ import type {
 } from "@aws-sdk/lib-dynamodb";
 import { createSubscription } from "../../../src/subdomains/accounts/domain/subscription.entity";
 import { fromSubscriptionToDynamo } from "../../../src/subdomains/accounts/infrastructure/persistence/dynamodb/subscription.mappers";
+import { GetBookingStatusUseCase } from "../../../src/subdomains/appointments/application/get-booking-status.usecase";
 import { DynamoDBAccountPlans } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/account-plans";
 import { DynamoDBOwnerContacts } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/owner-contacts";
 import { DoctorSpecialtiesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/doctor-specialties.repository";
+import { ClinicPhonesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/clinic-phones.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { DynamoDBClinicDay } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/clinic-day";
 import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/value-objects/weekly-schedule.vo";
@@ -282,4 +284,53 @@ test("el link de reservas muestra al médico con las especialidades que reemplaz
     "MainTable",
   ).findDoctorMemberships(clinic.id);
   assert.deepEqual(listed, [expected]);
+});
+
+// docs/spec/clinic-patient-contact: lo que guarda organizations es lo que leen
+// el estado del link y el uso del mes.
+const savedPhoneItem = async () => {
+  const saving = capturingClient();
+  await new ClinicPhonesRepository(saving.client, "MainTable").save(
+    user.accountId,
+    clinic.id,
+    "+51987654321",
+  );
+  const [update] = saving.inputs as UpdateCommandInput[];
+  const values = update.ExpressionAttributeValues ?? {};
+  const attribute = String(update.ExpressionAttributeNames?.["#Phone"]);
+  const item = { ...fromClinicToDynamo(clinic), [attribute]: values[":phone"] };
+  assert.deepEqual(update.Key, { PK: item.PK, SK: item.SK });
+  // La condición de la escritura se cumple sobre la sede que crea
+  // organizations.
+  assert.equal(item.ItemType, values[":itemType"]);
+  assert.equal(item.AccountId, values[":accountId"]);
+  return { item, attribute };
+};
+
+test("el directorio de la sede pide y lee el Phone que escribe organizations", async () => {
+  const { item, attribute } = await savedPhoneItem();
+  const { directory, inputs } = directoryWith({ Item: item });
+
+  const found = await directory.findClinic(clinic.id);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.ok(
+    Object.values(get.ExpressionAttributeNames ?? {}).includes(attribute),
+  );
+  assert.equal(found?.patientContact, "+51987654321");
+});
+
+test("con el link cerrado por el tope, el estado del link trae el número guardado", async () => {
+  const { item } = await savedPhoneItem();
+  const { directory } = directoryWith({ Item: item });
+
+  const status = await new GetBookingStatusUseCase(directory, {
+    isClosed: async () => true,
+  }).execute(clinic.id);
+
+  assert.deepEqual(status, {
+    kind: "found",
+    isAcceptingBookings: false,
+    patientContact: "+51987654321",
+  });
 });

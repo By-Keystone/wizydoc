@@ -1,3 +1,4 @@
+import type { ULID } from "ulid";
 import type { AuthorizeRequestUseCase } from "../../../authorization/application/authorize-request.usecase";
 import { handlePrivateRoute } from "../../../authorization/handlers/private-route";
 import {
@@ -5,6 +6,7 @@ import {
   noStoreJsonResponse,
   type PrivateApiGatewayEvent,
 } from "../../../http/api-gateway";
+import { clinicIdOf } from "../../../http/route-clinic";
 import type { GetBookingUsageUseCase } from "../application/get-booking-usage.usecase";
 import { BOOKING_USAGE_FAILED } from "./http-messages";
 
@@ -25,7 +27,10 @@ export const handleGetBookingUsage = (
     async ({ membership }) => {
       if (!membership) throw new Error("La policy no resolvió la membership");
       return noStoreJsonResponse(
-        await getBookingUsage.execute(membership.accountId),
+        await getBookingUsage.execute(
+          membership.accountId,
+          clinicIdOf(event) as ULID,
+        ),
       );
     },
     BOOKING_USAGE_FAILED,

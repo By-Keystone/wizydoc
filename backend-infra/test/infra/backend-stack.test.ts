@@ -237,6 +237,13 @@ test("cada Lambda sólo tiene los permisos que usa", () => {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
   });
+  // El número de la sede para sus pacientes: sólo el ítem de la sede
+  // (docs/spec/clinic-patient-contact).
+  assert.deepEqual(accessByAction(template, "UpdateClinicPhoneFunction"), {
+    "dynamodb:Query": ["USER#*"],
+    "dynamodb:GetItem": ["CLINIC#*"],
+    "dynamodb:UpdateItem": ["CLINIC#*"],
+  });
   assert.deepEqual(accessByAction(template, "UpdateMySpecialtiesFunction"), {
     "dynamodb:Query": ["USER#*"],
     "dynamodb:GetItem": ["CLINIC#*"],
@@ -622,6 +629,7 @@ test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conse
     "GetClinicMetricsFunction",
     "GetMySpecialtiesFunction",
     "UpdateMySpecialtiesFunction",
+    "UpdateClinicPhoneFunction",
     "ListSpecialtiesFunction",
     "CompleteOnboardingFunction",
     "ChangePasswordFunction",

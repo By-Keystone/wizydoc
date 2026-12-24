@@ -8,6 +8,7 @@ import type { PrivateApiGatewayEvent } from "../../../http/api-gateway";
 import { GetBookingUsageUseCase } from "../application/get-booking-usage.usecase";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { AppointmentRepository } from "../infrastructure/persistence/dynamodb/appointment.repository";
+import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
 import { DynamoDBMissedBookings } from "../infrastructure/persistence/dynamodb/missed-bookings";
 import { handleGetBookingUsage } from "./get-booking-usage.http";
 
@@ -24,6 +25,7 @@ const dependencies = {
     new DynamoDBAccountPlans(documentClient, tableName),
     new AppointmentRepository(documentClient, tableName),
     new DynamoDBMissedBookings(documentClient, tableName),
+    new DynamoDBBookingDirectory(documentClient, tableName),
   ),
 };
 

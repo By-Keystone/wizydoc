@@ -35,10 +35,9 @@ interface ClinicItem {
   Address: string;
   AccountId: ULID;
   OrganizationId: ULID;
-  // Hoy nadie lo escribe en backend-infra: llega con la configuración de la
-  // sede (docs/spec/booking-closed-link). El PR que lo escriba en
-  // `organizations` suma a contracts.test.ts un contacto que no sea nulo.
-  PatientContact?: string;
+  // El «WhatsApp o teléfono para pacientes»: opcional
+  // (docs/spec/clinic-patient-contact).
+  Phone?: string;
 }
 
 interface MembershipItem {
@@ -113,7 +112,7 @@ export class DynamoDBBookingDirectory implements IBookingDirectory {
         "Address",
         "AccountId",
         "OrganizationId",
-        "PatientContact",
+        "Phone",
       ],
     );
     return item?.ItemType === CLINIC_ITEM_TYPE
@@ -123,7 +122,7 @@ export class DynamoDBBookingDirectory implements IBookingDirectory {
           address: item.Address,
           accountId: item.AccountId,
           organizationId: item.OrganizationId,
-          patientContact: item.PatientContact ?? null,
+          patientContact: item.Phone ?? null,
         }
       : undefined;
   }

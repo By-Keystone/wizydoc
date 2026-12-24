@@ -9,19 +9,26 @@
 - **Ya lo leen:** el estado del link
   ([booking-closed-link](../booking-closed-link/spec.md)) y el aviso al dueño
   al llegar al tope ([booking-cap-emails](../booking-cap-emails/spec.md)) leen
-  `PatientContact` de la sede, que hasta hoy nadie escribía.
+  de la sede un `PatientContact` que hasta hoy nadie escribía. Pasan a leer
+  `Phone` (ver «Datos»).
 
 ## Qué cambia
 
 | Hoy | Después |
 |---|---|
-| Nadie escribe `PatientContact` en la sede. | Un administrador lo guarda o lo quita. |
+| Nadie escribe el número en la sede. | Un administrador lo guarda o lo quita. |
 | `GET …/booking-usage` responde `patientContact: null` siempre. | Responde el número de la sede. |
 | Con el link cerrado, el paciente ve el mensaje sin número. | Lo ve con el número, si la sede lo tiene. |
 
-- **Datos:** un atributo opcional, `PatientContact`, en el ítem de la sede
+- **Datos:** un atributo opcional, `Phone`, en el ítem de la sede
   (`CLINIC#<id>`), que escribe `organizations`. No es un ítem ni un índice
-  nuevo: los lectores ya lo declaran.
+  nuevo.
+  - **Decidido por el humano el 23 de diciembre de 2026:** se llama `Phone`.
+    Los lectores, que declaraban `PatientContact` sin que nadie lo escribiera,
+    pasan a leer `Phone`.
+  - Es el número de la sede, no de una persona: el que el consultorio elige
+    para que sus pacientes lo contacten.
+  - En la API el campo sigue siendo `patientContact`, como en platform.
 
 ## `PUT /api/clinics/{resourceId}/patient-contact`
 
@@ -33,8 +40,9 @@ la sede o de su organización, como en el api de Railway.
 
 **El número se guarda normalizado, con +51:**
 - un celular de 9 dígitos que empieza con 9;
-- o un fijo con su código de ciudad: el de Lima (1 y 7 dígitos) o el de
-  provincia (4 a 8 y 7 dígitos), con o sin el 0 de adelante;
+- o un fijo con su código de ciudad, con o sin el 0 de adelante: en Lima, el 1
+  y 7 dígitos; en provincia, un código de 2 dígitos que empieza con 4 a 8, y 6
+  dígitos;
 - se aceptan espacios, guiones, paréntesis y el `+51` o `51` de adelante;
 - cualquier otro país, letra o largo es un error.
 
