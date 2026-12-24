@@ -19,7 +19,7 @@ import { serverlessMembershipsApi } from "@/lib/api/memberships/serverless";
 import { scheduleApi } from "@/lib/api/schedule";
 import { serverlessSpecialtiesApi } from "@/lib/api/specialties/serverless";
 import { usersApi } from "@/lib/api/user";
-import { decodeSegment } from "@/lib/auth/load-workspace";
+import { decodeSegment, segmentId } from "@/lib/auth/load-workspace";
 import { getMe } from "@/lib/auth/me";
 import { isServerlessBackend } from "@/lib/backend";
 import { MembershipRole } from "@/lib/utils";
@@ -63,12 +63,6 @@ const loadMembership = cache(async (clinicId: string) => {
   const doctorId = found.attends ? ((await getMe())?.id ?? null) : null;
   return { membership: found.membership, doctorId };
 });
-
-/**
- * El id de la sede como lo guarda el backend: el segmento llega codificado, y
- * el cliente serverless lo vuelve a codificar al armar la ruta.
- */
-const segmentId = (clinicId: string) => decodeSegment(clinicId) ?? clinicId;
 
 function logBookingSetupFailure(clinicId: string, error: unknown) {
   console.error("[clinic-dashboard] booking setup unavailable", {
@@ -249,8 +243,6 @@ async function BookingSetup({
 export default async function ClinicDashboardPage({ params }: Props) {
   const { accountId, clinicId } = await params;
   const bookingUsage = loadBookingUsage(clinicId);
-  const serverless = isServerlessBackend();
-
   return (
     <div>
       <StatisticsWrapper
@@ -262,13 +254,10 @@ export default async function ClinicDashboardPage({ params }: Props) {
           />
         }
       >
-        {/* Las métricas y las citas de hoy llegan con sus bloques (D-4). */}
-        {!serverless && (
-          <ClinicStats resourceId={clinicId} bookingUsage={bookingUsage} />
-        )}
+        <ClinicStats resourceId={clinicId} bookingUsage={bookingUsage} />
       </StatisticsWrapper>
 
-      {!serverless && <TodayAppointments resourceId={clinicId} />}
+      <TodayAppointments resourceId={clinicId} />
     </div>
   );
 }

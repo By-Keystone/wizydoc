@@ -37,8 +37,25 @@ async function openClinicHome(page: Page, email: string) {
   await expect(page.getByRole("heading", { name: /^Hola, / })).toBeVisible();
 }
 
+// Las tarjetas de métricas: el número y su etiqueta, dentro del contenido de la
+// página (el menú lateral también dice «Usuarios»).
+const statCard = (page: Page, label: string) =>
+  page
+    .getByRole("main")
+    .locator("div.rounded-xl")
+    .filter({ has: page.getByText(label, { exact: true }) })
+    .filter({ hasNot: page.locator("ul") });
+
 const firstSteps = (page: Page) =>
   page.getByRole("region", { name: /para recibir citas|para aparecer/ });
+
+async function requestedPaths(request: APIRequestContext, email: string) {
+  const response = await request.get(
+    `${FAKE_BACKEND_URL}/__requests?email=${encodeURIComponent(email)}`,
+  );
+  const recorded: { path: string }[] = await response.json();
+  return recorded.map(({ path }) => path);
+}
 
 async function usageRequests(request: APIRequestContext, email: string) {
   const response = await request.get(
@@ -100,6 +117,22 @@ test("un médico sin rol ADMIN ve Inicio sin la tarjeta de uso", async ({
   expect(await usageRequests(request, email)).toHaveLength(0);
 });
 
+test("en Gratis, en lugar de las métricas, Inicio muestra la mejora de plan cuando la tarjeta de uso no la ofrece", async ({
+  page,
+}) => {
+  // El médico sin ADMIN no ve la tarjeta de uso: la mejora la da el bloque de
+  // métricas.
+  const email = uniqueEmail("iniciosedemedicogratis");
+  await finishOnboarding(page, email, "Guardar horario");
+
+  await openClinicHome(page, email);
+
+  await expect(
+    page.getByRole("link", { name: "Pedir el plan Clínica" }),
+  ).toBeVisible();
+  await expect(statCard(page, "Médicos")).toHaveCount(0);
+});
+
 test("con el link funcionando, se ve el estado del link con «Copiar link de reservas»", async ({
   page,
 }) => {
@@ -130,14 +163,77 @@ test("con el link cerrado por el tope, el estado del link lo dice", async ({
   ).toBeVisible();
 });
 
-test("las métricas y las citas de hoy no se muestran", async ({ page }) => {
-  const email = uniqueEmail("iniciosedesinmetricas");
+test("Inicio muestra «Citas de hoy» con las citas del backend: la hora, el paciente, la especialidad, la duración, el médico, el teléfono y el estado", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedecitas");
   await finishOnboarding(page, email, "Guardar horario");
 
   await openClinicHome(page, email);
 
-  // «Citas de hoy» es la tarjeta de las métricas y el título de la lista.
-  await expect(page.getByText("Citas de hoy")).toHaveCount(0);
+  const list = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Citas de hoy" }) });
+  const items = list.getByRole("listitem");
+  await expect(items).toHaveCount(2);
+  await expect(items.first()).toContainText("09:00");
+  await expect(items.first()).toContainText("Luis Ramos");
+  await expect(items.first()).toContainText("Pediatría · 30 min · Dra. Dueña");
+  await expect(
+    items.first().getByRole("link", { name: "+51987654321" }),
+  ).toHaveAttribute("href", "tel:+51987654321");
+  await expect(items.nth(1)).toContainText("Rosa Quispe");
+  await expect(items.nth(1)).toContainText("Cancelada");
+});
+
+test("sin citas, Inicio dice «No hay citas programadas para hoy.»", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedesincitas");
+  await finishOnboarding(page, email, "Guardar horario");
+
+  await openClinicHome(page, email);
+
+  await expect(
+    page.getByText("No hay citas programadas para hoy."),
+  ).toBeVisible();
+});
+
+test("en Gratis, si la tarjeta de uso ya ofrece la mejora de plan, Inicio no muestra las métricas ni otra mejora", async ({
+  page,
+  request,
+}) => {
+  const email = uniqueEmail("iniciosedegratis");
+  await finishOnboarding(page, email, "Guardar horario");
+
+  await openClinicHome(page, email);
+
+  await expect(
+    page.getByText(/Llevas 8 de las 10 citas de tu plan/),
+  ).toBeVisible();
+  await expect(statCard(page, "Médicos")).toHaveCount(0);
+  await expect(statCard(page, "Usuarios")).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Pedir el plan Clínica" }),
+  ).toHaveCount(0);
+  expect(
+    (await requestedPaths(request, email)).some((path) =>
+      path.endsWith("/metrics"),
+    ),
+  ).toBe(true);
+});
+
+test("en Clínica, un administrador ve las tarjetas «Citas de hoy», «Médicos» y «Usuarios»", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedeclinica");
+  await finishOnboarding(page, email, "Guardar horario");
+
+  await openClinicHome(page, email);
+
+  await expect(statCard(page, "Citas de hoy")).toContainText("2");
+  await expect(statCard(page, "Médicos")).toContainText("1");
+  await expect(statCard(page, "Usuarios")).toContainText("2");
 });
 
 test("el dueño que terminó el onboarding sin horario ve la guía: la especialidad lista y el horario pendiente, con su botón a «Mi disponibilidad»", async ({
@@ -205,4 +301,17 @@ test("si no se pueden leer las especialidades, se ve sólo «Copiar link de rese
     page.getByRole("button", { name: "Copiar link de reservas" }),
   ).toBeVisible();
   await expect(firstSteps(page)).toHaveCount(0);
+});
+
+test("en Clínica, un médico sin rol ADMIN ve sólo la tarjeta «Citas de hoy»", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedemedicoclinica");
+  await finishOnboarding(page, email, "Guardar horario");
+
+  await openClinicHome(page, email);
+
+  await expect(statCard(page, "Citas de hoy")).toContainText("1");
+  await expect(statCard(page, "Médicos")).toHaveCount(0);
+  await expect(statCard(page, "Usuarios")).toHaveCount(0);
 });

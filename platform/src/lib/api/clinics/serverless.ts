@@ -2,7 +2,12 @@ import "server-only";
 
 import { backendFetch } from "@/lib/api/backend/fetch";
 import { pathSegment } from "@/lib/api/backend/segment";
-import type { BookingUsage } from "@/lib/api/clinic/types";
+import type { AppointmentStatus } from "@/lib/api/appointments/types";
+import type {
+  BookingUsage,
+  ClinicAppointment,
+  ClinicMetrics,
+} from "@/lib/api/clinic/types";
 import { PLAN_VALUES } from "@/lib/plans";
 import z from "zod";
 
@@ -24,15 +29,69 @@ const bookingUsageSchema = z.object({
   patientContact: z.string().nullable(),
 });
 
+const appointmentStatuses = [
+  "PENDING",
+  "CONFIRMED",
+  "CANCELLED",
+  "COMPLETED",
+  "NO_SHOW",
+] as const satisfies readonly AppointmentStatus[];
+
+const count = z.number().int().nonnegative();
+const clinicMetricsSchema = z.object({
+  appointments: count,
+  doctors: count.optional(),
+  memberships: count.optional(),
+});
+
+const todayAppointmentsSchema = z.object({
+  appointments: z.array(
+    z.object({
+      id: z.string(),
+      scheduledAt: z.iso.datetime(),
+      time: z.string().regex(/^\d{2}:\d{2}$/),
+      durationMinutes: z.number().int().positive(),
+      status: z.enum(appointmentStatuses),
+      specialty: z.string(),
+      patient: z.object({
+        name: z.string(),
+        lastName: z.string(),
+        phone: z.string(),
+      }),
+      doctor: z.object({ displayName: z.string() }),
+    }),
+  ),
+});
+
+const clinicPath = (clinicId: string, route: string) =>
+  `/api/clinics/${pathSegment(clinicId)}/${route}`;
+
 // Aparte del api de Railway: Inicio de la sede con `BACKEND=serverless`
 // (docs/features/inicio-sede-uso-mes/plan.md).
 export const serverlessClinicsApi = {
   /** La tarjeta de uso del mes; la ruta sólo responde a un `ADMIN` (D-2). */
   bookingUsage: async (clinicId: string): Promise<BookingUsage> => {
+    const response = await backendFetch(clinicPath(clinicId, "booking-usage"), {
+      session: true,
+    });
+    return bookingUsageSchema.parse(await response.json());
+  },
+  /**
+   * Las métricas de la sede; en Gratis y Consultorio, un 402 que platform
+   * muestra como la mejora de plan (docs/features/inicio-sede-citas-metricas).
+   */
+  metrics: async (clinicId: string): Promise<ClinicMetrics> => {
+    const response = await backendFetch(clinicPath(clinicId, "metrics"), {
+      session: true,
+    });
+    return clinicMetricsSchema.parse(await response.json());
+  },
+  /** Las citas de hoy de la sede; un `DOCTOR` recibe sólo las suyas. */
+  todayAppointments: async (clinicId: string): Promise<ClinicAppointment[]> => {
     const response = await backendFetch(
-      `/api/clinics/${pathSegment(clinicId)}/booking-usage`,
+      clinicPath(clinicId, "appointments/today"),
       { session: true },
     );
-    return bookingUsageSchema.parse(await response.json());
+    return todayAppointmentsSchema.parse(await response.json()).appointments;
   },
 };
