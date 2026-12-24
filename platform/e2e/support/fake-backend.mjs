@@ -655,6 +655,12 @@ const server = createServer(async (request, response) => {
         message: "No encontramos lo que buscas.",
       });
     }
+    // `fallaguia` en el correo: la guía de Inicio no puede leerlas.
+    if (request.method === "GET" && sessionEmail.includes("fallaguia")) {
+      return sendJson(response, 500, {
+        message: "No pudimos cargar tus especialidades. Intenta de nuevo.",
+      });
+    }
     const canEdit = !isClinicDoctorOnly(sessionEmail);
     if (request.method === "PUT") {
       if (!canEdit) {
@@ -736,7 +742,8 @@ const server = createServer(async (request, response) => {
       body,
     });
     // La sede del onboarding (`clinic-<correo>`): su dueño aparece en el link
-    // si guardó su horario, y el link está cerrado si el correo dice `tope`.
+    // si tiene especialidad y horario, como en backend-infra, y el link está
+    // cerrado si el correo dice `tope`.
     const ownerEmail = clinicId.startsWith("clinic-")
       ? clinicId.slice("clinic-".length)
       : null;
@@ -753,7 +760,8 @@ const server = createServer(async (request, response) => {
           address: "Av. Larco 123",
         },
         doctors: ownerEmail
-          ? scheduleByEmail.has(ownerEmail)
+          ? (scheduleByEmail.get(ownerEmail) ?? []).length > 0 &&
+            (specialtiesByEmail.get(ownerEmail) ?? []).length > 0
             ? [
                 {
                   id: `user-${ownerEmail}`,

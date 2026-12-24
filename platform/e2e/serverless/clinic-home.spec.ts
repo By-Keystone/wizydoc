@@ -7,7 +7,9 @@ import { uniqueEmail } from "../support/users";
 // Inicio de la sede con `serverless`, primera parte: el uso del mes
 // (docs/features/inicio-sede-uso-mes/plan.md). En el falso backend, el correo
 // elige el caso: `medico` entra como médico sin `ADMIN` y `tope` llegó al tope
-// del mes, con 3 reservas perdidas.
+// del mes, con 3 reservas perdidas. La guía de primeros pasos sigue
+// docs/features/primeros-pasos-serverless/plan.md; con `fallaguia`, el falso
+// backend no entrega las especialidades.
 
 async function finishOnboarding(
   page: Page,
@@ -35,6 +37,9 @@ async function openClinicHome(page: Page, email: string) {
   await expect(page.getByRole("heading", { name: /^Hola, / })).toBeVisible();
 }
 
+const firstSteps = (page: Page) =>
+  page.getByRole("region", { name: /para recibir citas|para aparecer/ });
+
 async function usageRequests(request: APIRequestContext, email: string) {
   const response = await request.get(
     `${FAKE_BACKEND_URL}/__requests?email=${encodeURIComponent(email)}`,
@@ -47,8 +52,8 @@ test("el administrador de la sede ve Inicio sin error, con la tarjeta de uso del
   page,
 }) => {
   const email = uniqueEmail("iniciosede");
-  // Sin horario no aparece en el link: ve «Copiar link» y la tarjeta (D-4).
-  await finishOnboarding(page, email, "Lo hago después");
+  // Con horario aparece en el link: ve «Copiar link» y la tarjeta.
+  await finishOnboarding(page, email, "Guardar horario");
 
   await openClinicHome(page, email);
 
@@ -109,6 +114,7 @@ test("con el link funcionando, se ve el estado del link con «Copiar link de res
   await expect(
     page.getByRole("button", { name: "Copiar link de reservas" }),
   ).toBeVisible();
+  await expect(firstSteps(page)).toHaveCount(0);
 });
 
 test("con el link cerrado por el tope, el estado del link lo dice", async ({
@@ -132,4 +138,71 @@ test("las métricas y las citas de hoy no se muestran", async ({ page }) => {
 
   // «Citas de hoy» es la tarjeta de las métricas y el título de la lista.
   await expect(page.getByText("Citas de hoy")).toHaveCount(0);
+});
+
+test("el dueño que terminó el onboarding sin horario ve la guía: la especialidad lista y el horario pendiente, con su botón a «Mi disponibilidad»", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedeguia");
+  await finishOnboarding(page, email, "Lo hago después");
+
+  await openClinicHome(page, email);
+
+  const guide = firstSteps(page);
+  await expect(guide).toBeVisible();
+  await expect(
+    guide.getByRole("heading", { name: "Te falta 1 paso para recibir citas" }),
+  ).toBeVisible();
+  const specialtyStep = guide
+    .getByRole("listitem")
+    .filter({ hasText: "Elige tu especialidad" });
+  await expect(specialtyStep).toContainText("Listo");
+  await expect(specialtyStep).toContainText("Pediatría");
+  const scheduleStep = guide
+    .getByRole("listitem")
+    .filter({ hasText: "Define tu horario de atención" });
+  await expect(scheduleStep).toContainText("Pendiente");
+  await expect(
+    scheduleStep.getByRole("link", { name: "Definir horario" }),
+  ).toHaveAttribute("href", /\/clinic\/clinic-[^/]+\/profile\/availability$/);
+
+  await expect(
+    page.getByText(/Llevas 8 de las 10 citas de tu plan/),
+  ).toBeVisible();
+});
+
+test("después de guardar el horario desde la guía, la guía ya no se ve y aparece «Copiar link de reservas»", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedeguiahorario");
+  await finishOnboarding(page, email, "Lo hago después");
+  await openClinicHome(page, email);
+
+  await firstSteps(page).getByRole("link", { name: "Definir horario" }).click();
+  await page.waitForURL(/\/profile\/availability$/);
+  await page.getByRole("button", { name: "Agregar rango" }).first().click();
+  await page.getByRole("button", { name: "Guardar disponibilidad" }).click();
+  await expect(
+    page.getByText("Disponibilidad guardada correctamente"),
+  ).toBeVisible();
+  await openClinicHome(page, email);
+
+  await expect(firstSteps(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Copiar link de reservas" }),
+  ).toBeVisible();
+});
+
+test("si no se pueden leer las especialidades, se ve sólo «Copiar link de reservas», sin la guía", async ({
+  page,
+}) => {
+  const email = uniqueEmail("iniciosedefallaguia");
+  await finishOnboarding(page, email, "Lo hago después");
+
+  await openClinicHome(page, email);
+
+  await expect(
+    page.getByRole("button", { name: "Copiar link de reservas" }),
+  ).toBeVisible();
+  await expect(firstSteps(page)).toHaveCount(0);
 });
