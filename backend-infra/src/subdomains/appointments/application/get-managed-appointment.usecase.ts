@@ -18,6 +18,8 @@ import type { IBookingDirectory } from "./ports/booking-directory.port";
  */
 export interface ManagedAppointmentView {
   status: AppointmentStatus;
+  /** Para «Reservar otro horario»: es la del link de reservas, no un secreto. */
+  clinicId: string;
   specialty: string;
   doctorName: string;
   clinicName: string;
@@ -54,6 +56,7 @@ export class ManagedAppointmentViews {
     if (!clinic) return undefined;
     return {
       status: appointment.status,
+      clinicId: appointment.clinicId,
       specialty: appointment.specialty,
       doctorName: doctor ? doctorDisplayName(doctor) : "",
       clinicName: clinic.name,

@@ -82,13 +82,14 @@ const setup = ({
   };
 };
 
-test("con el link se ve la cita: sede, médico, fecha y lo que se puede hacer, sin el nombre del paciente", async () => {
+test("con el link se ve la cita: la sede con su id, el médico, la fecha y lo que se puede hacer, sin el nombre del paciente", async () => {
   const { token, useCaseAt } = setup();
 
   const view = await useCaseAt(BOOKED_AT).execute(token);
 
   assert.deepEqual(view, {
     status: "PENDING",
+    clinicId: SEDE,
     specialty: "Pediatría",
     doctorName: "Dra. Ana Rojas",
     clinicName: "Sede Miraflores",
