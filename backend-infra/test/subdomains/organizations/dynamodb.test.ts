@@ -23,6 +23,7 @@ import {
 import { DoctorSpecialtiesRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/doctor-specialties.repository";
 import { DynamoDBClinicSchedules } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/clinic-schedules";
 import { OrganizationDirectory } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-directory";
+import { DynamoDBOrganizationMembers } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-members";
 import { OrganizationRepository } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization.repository";
 import { capturingClient, sequenceClient } from "../../fakes";
 
@@ -556,4 +557,63 @@ test("reemplazar las especialidades actualiza sólo la membership DOCTOR que ya 
     "MainTable",
   ).replace(OWNER_ID, clinic.id, ["Pediatría"]);
   assert.equal(missing, false);
+});
+
+test("los miembros de un recurso salen de su índice, sólo las membership, y las especialidades sólo de un médico", async () => {
+  const { client, inputs } = sequenceClient({
+    Items: [
+      {
+        ItemType: "MEMBERSHIP",
+        UserId: "01M6MSQWFCK15Q3X04AQEQ0U01",
+        ResourceId: "01M6MSQWFCK15Q3X04AQEQ0SC1",
+        ResourceType: "CLINIC",
+        Role: "DOCTOR",
+        Specialties: ["Pediatría"],
+      },
+      {
+        ItemType: "MEMBERSHIP",
+        UserId: "01M6MSQWFCK15Q3X04AQEQ0U02",
+        ResourceId: "01M6MSQWFCK15Q3X04AQEQ0SC1",
+        ResourceType: "CLINIC",
+        Role: "USER",
+        Specialties: ["Pediatría"],
+      },
+      { ItemType: "SCHEDULE" },
+    ],
+  });
+
+  const members = await new DynamoDBOrganizationMembers(
+    client,
+    "MainTable",
+  ).membersOf({ type: "CLINIC", id: "01M6MSQWFCK15Q3X04AQEQ0SC1" });
+
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(query.IndexName, "GSI1");
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":resource": "CLINIC#01M6MSQWFCK15Q3X04AQEQ0SC1",
+    ":member": "MEMBER#",
+  });
+  assert.deepEqual(
+    members.map(({ role, specialties }) => ({ role, specialties })),
+    [
+      { role: "DOCTOR", specialties: ["Pediatría"] },
+      { role: "USER", specialties: [] },
+    ],
+  );
+});
+
+test("una persona se busca por su correo en el índice de correos, y sin ítem de usuario no hay nadie", async () => {
+  const { client, inputs } = sequenceClient({ Items: [] });
+
+  const found = await new DynamoDBOrganizationMembers(
+    client,
+    "MainTable",
+  ).findPersonByEmail("ana@clinica.pe");
+
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(query.IndexName, "GSI1");
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":email": "USER_EMAIL#ana@clinica.pe",
+  });
+  assert.equal(found, undefined);
 });

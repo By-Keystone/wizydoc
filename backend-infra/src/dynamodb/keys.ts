@@ -119,6 +119,12 @@ export const appointmentGsiSk = (
  */
 export const appointmentGsiSkBound = (instant: Date): string =>
   `APPOINTMENT#${instant.toISOString()}`;
+/**
+ * El límite superior de las citas bajo una sede o un paciente, sólo para
+ * consultar: `~` ordena después de los dígitos de cualquier instante ISO-8601,
+ * así que queda después de toda cita y antes de `MEMBER#` y `SCHEDULE#`.
+ */
+export const APPOINTMENT_GSI_SK_UPPER_BOUND = "APPOINTMENT#~";
 
 /**
  * El horario de un médico en una sede, tomado por una cita: que exista impide
