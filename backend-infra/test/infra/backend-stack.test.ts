@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver la cita del link, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver y cancelar la cita del link, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -93,6 +93,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/appointments",
     "/api/booking/clinics/{clinicId}/missed-bookings",
     "/api/booking/manage",
+    "/api/booking/manage/cancel",
     "/api/organizations",
     "/api/users/me/onboarding/complete",
     "/api/users/me/password",
@@ -110,6 +111,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/clinics/{clinicId}/missed-bookings":
       "RecordMissedBookingFunction",
     "/api/booking/manage": "GetManagedAppointmentFunction",
+    "/api/booking/manage/cancel": "CancelManagedAppointmentFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -770,6 +772,7 @@ test("el stack tiene un solo user pool, con el cliente de platform, y la confirm
 const PUBLIC_ROUTES = [
   "POST /api/booking/appointments",
   "POST /api/booking/manage",
+  "POST /api/booking/manage/cancel",
   "POST /api/booking/clinics/{clinicId}/missed-bookings",
   "GET /api/booking/clinics/{clinicId}/status",
   "GET /api/booking/clinics/{clinicId}",
@@ -904,7 +907,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
     ),
   );
 
-  assert.equal(methods.length, 6);
+  assert.equal(methods.length, 7);
   for (const { Properties } of methods) {
     assert.equal(Properties.AuthorizationType, "NONE");
     assert.equal(Properties.ApiKeyRequired, true);
@@ -934,6 +937,19 @@ test("ver la cita del link sólo lee la cita, el plan, la sede y el médico, sin
   assert.deepEqual(accessByAction(template, "GetManagedAppointmentFunction"), {
     "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
   });
+});
+
+test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, cancela la cita y libera su horario", () => {
+  const template = synthesizeBackend();
+
+  assert.deepEqual(
+    accessByAction(template, "CancelManagedAppointmentFunction"),
+    {
+      "dynamodb:DeleteItem": ["SLOT#*"],
+      "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+      "dynamodb:UpdateItem": ["APPOINTMENT#*"],
+    },
+  );
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {

@@ -664,3 +664,113 @@ test("la cita guarda el hash del link sólo si lo tiene, y una cita de antes sin
   const { RescheduleCount: _count, ...older } = plain;
   assert.equal(fromDynamoToAppointment(older).rescheduleCount, 0);
 });
+
+test("cancelar cambia la cita a cancelada sólo si sigue activa y a la misma hora, y libera sólo su horario, en una transacción", async () => {
+  const { client, inputs } = capturingClient();
+  const cancelledAt = new Date("2026-12-10T15:00:00.000Z");
+
+  const result = await new AppointmentRepository(client, "MainTable").cancel({
+    appointment,
+    reason: "CANNOT_MAKE_IT",
+    cancelledAt,
+  });
+
+  assert.equal(result, "cancelled");
+  const [transaction] = inputs as TransactWriteCommandInput[];
+  const [update, release] = transaction.TransactItems ?? [];
+  assert.deepEqual(update.Update?.Key, {
+    PK: `APPOINTMENT#${appointment.id}`,
+    SK: "!",
+  });
+  assert.match(
+    update.Update?.ConditionExpression ?? "",
+    /IN \(:pending, :confirmed\)/,
+  );
+  assert.match(
+    update.Update?.ConditionExpression ?? "",
+    /ClinicId = :clinicId AND DoctorUserId = :doctorUserId AND WallDate = :date AND WallTime = :time/,
+  );
+  assert.deepEqual(
+    {
+      cancelled: update.Update?.ExpressionAttributeValues?.[":cancelled"],
+      cancelledAt: update.Update?.ExpressionAttributeValues?.[":cancelledAt"],
+      reason: update.Update?.ExpressionAttributeValues?.[":reason"],
+      clinicId: update.Update?.ExpressionAttributeValues?.[":clinicId"],
+      doctorUserId: update.Update?.ExpressionAttributeValues?.[":doctorUserId"],
+      date: update.Update?.ExpressionAttributeValues?.[":date"],
+      time: update.Update?.ExpressionAttributeValues?.[":time"],
+    },
+    {
+      cancelled: "CANCELLED",
+      cancelledAt: cancelledAt.toISOString(),
+      reason: "CANNOT_MAKE_IT",
+      clinicId: CLINIC,
+      doctorUserId: DOCTOR,
+      date: "2026-12-15",
+      time: "09:00",
+    },
+  );
+  assert.match(
+    update.Update?.ConditionExpression ?? "",
+    /ItemType = :itemType/,
+  );
+  assert.match(
+    release.Delete?.ConditionExpression ?? "",
+    /AppointmentId = :appointmentId/,
+  );
+  assert.deepEqual(release.Delete?.Key, {
+    PK: `SLOT#${CLINIC}#${DOCTOR}#2026-12-15T09:00`,
+    SK: "!",
+  });
+  assert.equal(
+    release.Delete?.ExpressionAttributeValues?.[":appointmentId"],
+    appointment.id,
+  );
+});
+
+test("si la cita cambió, cancelar no la toca y dice que cambió; otro error sube", async () => {
+  const changed = capturingClient({
+    failure: canceled(["ConditionalCheckFailed", "None"]),
+  });
+  assert.equal(
+    await new AppointmentRepository(changed.client, "MainTable").cancel({
+      appointment,
+      reason: "CANNOT_MAKE_IT",
+      cancelledAt: NOW,
+    }),
+    "changed",
+  );
+
+  const concurrent = capturingClient({
+    failure: canceled(["TransactionConflict", "None"]),
+  });
+  assert.equal(
+    await new AppointmentRepository(concurrent.client, "MainTable").cancel({
+      appointment,
+      reason: "CANNOT_MAKE_IT",
+      cancelledAt: NOW,
+    }),
+    "changed",
+  );
+
+  const throttled = capturingClient({
+    failure: canceled(["ThrottlingError", "None"]),
+  });
+  await assert.rejects(
+    new AppointmentRepository(throttled.client, "MainTable").cancel({
+      appointment,
+      reason: "CANNOT_MAKE_IT",
+      cancelledAt: NOW,
+    }),
+  );
+
+  const broken = capturingClient({ failure: new Error("DynamoDB caído") });
+  await assert.rejects(
+    new AppointmentRepository(broken.client, "MainTable").cancel({
+      appointment,
+      reason: "CANNOT_MAKE_IT",
+      cancelledAt: NOW,
+    }),
+    /DynamoDB caído/,
+  );
+});

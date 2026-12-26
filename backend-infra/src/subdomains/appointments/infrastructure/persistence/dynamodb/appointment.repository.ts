@@ -24,6 +24,7 @@ import type { CapNoticeKind, MonthUsage } from "../../../domain/cap-notice";
 import type {
   Booking,
   BookingOutcome,
+  Cancellation,
   IAppointments,
 } from "../../../domain/repository/appointment.repository";
 import type { PatientDocument } from "../../../domain/patient.entity";
@@ -321,6 +322,75 @@ export class AppointmentRepository implements IAppointments {
       return true;
     } catch (error) {
       if (error instanceof ConditionalCheckFailedException) return false;
+      throw error;
+    }
+  }
+
+  async cancel({
+    appointment,
+    reason,
+    cancelledAt,
+  }: Cancellation): Promise<"cancelled" | "changed"> {
+    const slot = fromTakenSlotToDynamo(appointment);
+    try {
+      await this.client.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: { PK: appointmentPk(appointment.id), SK: NO_SORT_KEY },
+                UpdateExpression:
+                  "SET #Status = :cancelled, CancelledAt = :cancelledAt, CancellationReason = :reason",
+                // Sólo si sigue activa, con el mismo médico y a la hora que vio
+                // el paciente: otra pestaña pudo cancelarla o moverla, y el
+                // horario que se libera es el de esa sede, médico y hora.
+                ConditionExpression:
+                  "ItemType = :itemType AND #Status IN (:pending, :confirmed) AND ClinicId = :clinicId AND DoctorUserId = :doctorUserId AND WallDate = :date AND WallTime = :time",
+                ExpressionAttributeNames: { "#Status": "Status" },
+                ExpressionAttributeValues: {
+                  ":cancelled": "CANCELLED",
+                  ":cancelledAt": cancelledAt.toISOString(),
+                  ":reason": reason,
+                  ":itemType": APPOINTMENT_ITEM_TYPE,
+                  ":pending": "PENDING",
+                  ":confirmed": "CONFIRMED",
+                  ":clinicId": appointment.clinicId,
+                  ":doctorUserId": appointment.doctorUserId,
+                  ":date": appointment.wall.date,
+                  ":time": appointment.wall.time,
+                },
+              },
+            },
+            {
+              // Libera el horario, pero sólo el de esta cita. Si lo tuviera
+              // otra (sólo con datos borrados a mano), no se cancela: es
+              // mejor que liberar el horario de otra cita.
+              Delete: {
+                TableName: this.tableName,
+                Key: { PK: slot.PK, SK: slot.SK },
+                ConditionExpression:
+                  "attribute_not_exists(PK) OR AppointmentId = :appointmentId",
+                ExpressionAttributeValues: {
+                  ":appointmentId": appointment.id,
+                },
+              },
+            },
+          ],
+        }),
+      );
+      return "cancelled";
+    } catch (error) {
+      // Una condición que falla, o otra escritura de la misma cita en curso:
+      // la cita cambió mientras el paciente elegía. Cualquier otro motivo
+      // (un límite de DynamoDB) es un error.
+      const codes = cancellationCodes(error);
+      if (
+        codes.includes(CONDITION_FAILED) ||
+        codes.includes(TRANSACTION_CONFLICT)
+      ) {
+        return "changed";
+      }
       throw error;
     }
   }

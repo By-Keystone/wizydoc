@@ -1,6 +1,7 @@
 import type { ULID } from "ulid";
 import type { WallTime } from "../../../../clinic-time";
 import type { Appointment } from "../appointment.entity";
+import type { CancellationReason } from "../cancellation";
 import type { CapNoticeKind, MonthUsage } from "../cap-notice";
 import type { Patient, PatientDocument } from "../patient.entity";
 
@@ -24,7 +25,19 @@ export type BookingOutcome =
   | "cap-reached"
   | "conflict";
 
+export interface Cancellation {
+  /** La cita como se leyó: se cancela sólo si sigue así. */
+  appointment: Appointment;
+  reason: CancellationReason;
+  cancelledAt: Date;
+}
+
 export interface IAppointments {
+  /**
+   * Cancela y libera el horario, en una transacción. `"changed"` si la cita ya
+   * no está activa o se movió desde que se leyó.
+   */
+  cancel(cancellation: Cancellation): Promise<"cancelled" | "changed">;
   /** La cita por su id, con lectura consistente: el link la lee recién creada. */
   findById(appointmentId: ULID): Promise<Appointment | undefined>;
   findPatientId(

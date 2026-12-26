@@ -47,6 +47,7 @@ import type {
 import type {
   Booking,
   BookingOutcome,
+  Cancellation,
   IAppointments,
 } from "../src/subdomains/appointments/domain/repository/appointment.repository";
 import type { IAccountOwners } from "../src/subdomains/accounts/application/ports/account-owners.port";
@@ -919,8 +920,30 @@ export class InMemoryAppointments implements IAppointments {
     return `${accountId}#${type}#${number}`;
   }
 
+  // Una copia, como lo que devuelve DynamoDB: cambiar la guardada después no
+  // cambia la que se leyó.
   async findById(appointmentId: string) {
-    return this.appointments.find(({ id }) => id === appointmentId);
+    const found = this.appointments.find(({ id }) => id === appointmentId);
+    return found && structuredClone(found);
+  }
+
+  async cancel({ appointment, reason, cancelledAt }: Cancellation) {
+    const stored = this.appointments.find(({ id }) => id === appointment.id);
+    if (
+      !stored ||
+      !["PENDING", "CONFIRMED"].includes(stored.status) ||
+      stored.wall.date !== appointment.wall.date ||
+      stored.wall.time !== appointment.wall.time
+    ) {
+      return "changed" as const;
+    }
+    stored.status = "CANCELLED";
+    stored.cancellationReason = reason;
+    stored.cancelledAt = cancelledAt;
+    this.takenSlots.delete(
+      `${stored.clinicId}#${stored.doctorUserId}#${stored.wall.date}T${stored.wall.time}`,
+    );
+    return "cancelled" as const;
   }
 
   async findPatientId(

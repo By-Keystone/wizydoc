@@ -58,6 +58,13 @@ const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
 const GET_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
 };
+// Cancelar desde el link: lo que lee «ver» y la transacción que cancela la
+// cita y libera su horario.
+const CANCEL_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+  "dynamodb:UpdateItem": ["APPOINTMENT#*"],
+  "dynamodb:DeleteItem": ["SLOT#*"],
+};
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
 const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
@@ -554,6 +561,25 @@ export class BackendStack extends Stack {
       getManagedAppointmentFunction,
       database.table,
       GET_MANAGED_APPOINTMENT_ACCESS,
+    );
+
+    const cancelManagedAppointmentFunction = this.subdomainFunction(
+      "appointments",
+      "CancelManagedAppointmentFunction",
+      "cancel-managed-appointment",
+      "Cancels an appointment from its self-management link.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    apiGateway.api.root
+      .resourceForPath("api/booking/manage/cancel")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(cancelManagedAppointmentFunction),
+      );
+    grantTableAccess(
+      cancelManagedAppointmentFunction,
+      database.table,
+      CANCEL_MANAGED_APPOINTMENT_ACCESS,
     );
 
     apiGateway.api.root
