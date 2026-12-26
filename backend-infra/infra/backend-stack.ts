@@ -980,9 +980,9 @@ export class BackendStack extends Stack {
     );
 
     // Usuarios de la sede y de la organización (docs/spec/user-invitations):
-    // sólo `ADMIN` del recurso. Las dos leen las membership del índice y a cada
-    // persona por su clave; la de la organización, también sus sedes en el
-    // índice y el nombre de cada una.
+    // sólo `ADMIN` del recurso. Las listas leen las membership del índice y a
+    // cada persona por su clave; la de la organización, también sus sedes en
+    // el índice y el nombre de cada una. La búsqueda, lo que dice su entrada.
     for (const route of [
       {
         id: "ListClinicUsersFunction",
@@ -1005,12 +1005,30 @@ export class BackendStack extends Stack {
         access: { "dynamodb:GetItem": ["USER#*", "CLINIC#*"] },
         index: ["ORG#*", "CLINIC#*"],
       },
+      {
+        id: "LookupOrganizationUserFunction",
+        handlerName: "lookup-organization-user",
+        description:
+          "Finds a person of the account by email, with their accesses and pending appointments.",
+        path: "api/organizations/{resourceId}/users/lookup",
+        method: "POST",
+        resourceType: "ORGANIZATION",
+        // El dueño de la cuenta, y las membership de la persona en su
+        // partición (las mismas que lee la sesión).
+        access: {
+          "dynamodb:GetItem": ["ACCOUNT#*"],
+          "dynamodb:Query": ["USER#*"],
+        },
+        // La persona por su correo, las sedes de la organización y las citas
+        // de cada sede.
+        index: ["ORG#*", "CLINIC#*", "USER_EMAIL#*"],
+      },
     ] satisfies {
       id: string;
       handlerName: string;
       description: string;
       path: string;
-      method: "GET";
+      method: "GET" | "POST";
       resourceType: "CLINIC" | "ORGANIZATION";
       access: TableAccess;
       index: string[];

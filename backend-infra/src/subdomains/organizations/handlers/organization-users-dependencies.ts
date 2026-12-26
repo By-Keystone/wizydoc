@@ -4,8 +4,10 @@ import { DynamoDBClinicOrganizations } from "../../../authorization/infrastructu
 import { SessionRepository } from "../../../authorization/infrastructure/persistence/dynamodb/session.repository";
 import { getClient } from "../../../dynamodb/client";
 import { requireEnv } from "../../../env";
+import { DynamoDBAccountOwners } from "../infrastructure/persistence/dynamodb/account-owners";
 import { OrganizationDirectory } from "../infrastructure/persistence/dynamodb/organization-directory";
 import { DynamoDBOrganizationMembers } from "../infrastructure/persistence/dynamodb/organization-members";
+import { DynamoDBPendingAppointments } from "../infrastructure/persistence/dynamodb/pending-appointments";
 
 /** Las piezas que comparten las rutas de usuarios: una sola forma de armarlas. */
 export const buildOrganizationUsersPieces = () => {
@@ -19,5 +21,7 @@ export const buildOrganizationUsersPieces = () => {
     ),
     directory: new OrganizationDirectory(client, tableName),
     members: new DynamoDBOrganizationMembers(client, tableName),
+    owners: new DynamoDBAccountOwners(client, tableName),
+    appointments: new DynamoDBPendingAppointments(client, tableName),
   };
 };
