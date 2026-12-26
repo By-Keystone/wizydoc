@@ -9,8 +9,9 @@ import {
   UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
-import type { WallTime } from "../../../../../clinic-time";
+import { type WallTime, wallTimeToInstant } from "../../../../../clinic-time";
 import {
+  appointmentGsiSk,
   appointmentPk,
   clinicPk,
   NO_SORT_KEY,
@@ -21,11 +22,13 @@ import {
   BLOCKING_STATUSES,
 } from "../../../domain/appointment.entity";
 import type { CapNoticeKind, MonthUsage } from "../../../domain/cap-notice";
+import { MAX_RESCHEDULES } from "../../../domain/self-management";
 import type {
   Booking,
   BookingOutcome,
   Cancellation,
   IAppointments,
+  Reschedule,
 } from "../../../domain/repository/appointment.repository";
 import type { PatientDocument } from "../../../domain/patient.entity";
 import {
@@ -388,6 +391,90 @@ export class AppointmentRepository implements IAppointments {
       if (
         codes.includes(CONDITION_FAILED) ||
         codes.includes(TRANSACTION_CONFLICT)
+      ) {
+        return "changed";
+      }
+      throw error;
+    }
+  }
+
+  async reschedule({
+    appointment,
+    wall,
+  }: Reschedule): Promise<"rescheduled" | "slot-taken" | "changed"> {
+    const moved = {
+      ...appointment,
+      wall,
+      scheduledAt: wallTimeToInstant(wall),
+    };
+    const previousSlot = fromTakenSlotToDynamo(appointment);
+    try {
+      await this.client.send(
+        new TransactWriteCommand({
+          TransactItems: [
+            {
+              Update: {
+                TableName: this.tableName,
+                Key: { PK: appointmentPk(appointment.id), SK: NO_SORT_KEY },
+                UpdateExpression:
+                  "SET WallDate = :newDate, WallTime = :newTime, ScheduledAt = :scheduledAt, GSI1SK = :gsiSk, GSI2SK = :gsiSk, RescheduleCount = if_not_exists(RescheduleCount, :zero) + :one",
+                // Como cancelar: sólo si sigue activa, con el mismo médico, a
+                // la hora que se leyó y sin la reprogramación que le toca.
+                ConditionExpression:
+                  "ItemType = :itemType AND #Status IN (:pending, :confirmed) AND ClinicId = :clinicId AND DoctorUserId = :doctorUserId AND WallDate = :date AND WallTime = :time AND (attribute_not_exists(RescheduleCount) OR RescheduleCount < :max)",
+                ExpressionAttributeNames: { "#Status": "Status" },
+                ExpressionAttributeValues: {
+                  ":newDate": wall.date,
+                  ":newTime": wall.time,
+                  ":scheduledAt": moved.scheduledAt.toISOString(),
+                  ":gsiSk": appointmentGsiSk(moved.scheduledAt, appointment.id),
+                  ":zero": 0,
+                  ":one": 1,
+                  ":max": MAX_RESCHEDULES,
+                  ":itemType": APPOINTMENT_ITEM_TYPE,
+                  ":pending": "PENDING",
+                  ":confirmed": "CONFIRMED",
+                  ":clinicId": appointment.clinicId,
+                  ":doctorUserId": appointment.doctorUserId,
+                  ":date": appointment.wall.date,
+                  ":time": appointment.wall.time,
+                },
+              },
+            },
+            {
+              // Libera el horario anterior, sólo si es de esta cita.
+              Delete: {
+                TableName: this.tableName,
+                Key: { PK: previousSlot.PK, SK: previousSlot.SK },
+                ConditionExpression:
+                  "attribute_not_exists(PK) OR AppointmentId = :appointmentId",
+                ExpressionAttributeValues: {
+                  ":appointmentId": appointment.id,
+                },
+              },
+            },
+            // Toma el nuevo: su existencia impide otra cita a esa hora.
+            this.put(fromTakenSlotToDynamo(moved)),
+          ],
+        }),
+      );
+      return "rescheduled";
+    } catch (error) {
+      const [moveCode, releaseCode, takeCode] = cancellationCodes(error);
+      // La cita cambió primero, como el api de Railway: si además el horario
+      // se tomó, elegir otro no serviría.
+      if (moveCode === CONDITION_FAILED || releaseCode === CONDITION_FAILED) {
+        return "changed";
+      }
+      // Tomado, o otra reserva lo está escribiendo ahora, como en `book`.
+      if (takeCode === CONDITION_FAILED || takeCode === TRANSACTION_CONFLICT) {
+        return "slot-taken";
+      }
+      // Otra escritura de la misma cita en curso: que recargue. Cualquier otro
+      // motivo es un error.
+      if (
+        moveCode === TRANSACTION_CONFLICT ||
+        releaseCode === TRANSACTION_CONFLICT
       ) {
         return "changed";
       }

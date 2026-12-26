@@ -31,7 +31,13 @@ import type {
   IAppointmentEmails,
 } from "../src/subdomains/appointments/application/ports/appointment-emails.port";
 import type { AccountPlan } from "../src/subdomains/appointments/domain/monthly-cap";
-import { clinicMonthOf, toWallTime, type WallTime } from "../src/clinic-time";
+import { MAX_RESCHEDULES } from "../src/subdomains/appointments/domain/self-management";
+import {
+  clinicMonthOf,
+  toWallTime,
+  type WallTime,
+  wallTimeToInstant,
+} from "../src/clinic-time";
 import type {
   IMissedBookings,
   MissedBookingOutcome,
@@ -49,6 +55,7 @@ import type {
   BookingOutcome,
   Cancellation,
   IAppointments,
+  Reschedule,
 } from "../src/subdomains/appointments/domain/repository/appointment.repository";
 import type { IAccountOwners } from "../src/subdomains/accounts/application/ports/account-owners.port";
 import type { ISubscriptions } from "../src/subdomains/accounts/domain/repository/subscription.repository";
@@ -944,6 +951,31 @@ export class InMemoryAppointments implements IAppointments {
       `${stored.clinicId}#${stored.doctorUserId}#${stored.wall.date}T${stored.wall.time}`,
     );
     return "cancelled" as const;
+  }
+
+  async reschedule({ appointment, wall }: Reschedule) {
+    const stored = this.appointments.find(({ id }) => id === appointment.id);
+    const slotOf = (date: string, time: string) =>
+      `${appointment.clinicId}#${appointment.doctorUserId}#${date}T${time}`;
+    // En el orden del repositorio: primero si la cita cambió.
+    if (
+      !stored ||
+      !["PENDING", "CONFIRMED"].includes(stored.status) ||
+      stored.wall.date !== appointment.wall.date ||
+      stored.wall.time !== appointment.wall.time ||
+      stored.rescheduleCount >= MAX_RESCHEDULES
+    ) {
+      return "changed" as const;
+    }
+    if (this.takenSlots.has(slotOf(wall.date, wall.time))) {
+      return "slot-taken" as const;
+    }
+    this.takenSlots.delete(slotOf(stored.wall.date, stored.wall.time));
+    this.takenSlots.add(slotOf(wall.date, wall.time));
+    stored.wall = wall;
+    stored.scheduledAt = wallTimeToInstant(wall);
+    stored.rescheduleCount += 1;
+    return "rescheduled" as const;
   }
 
   async findPatientId(

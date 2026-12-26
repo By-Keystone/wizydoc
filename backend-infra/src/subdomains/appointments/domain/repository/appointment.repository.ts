@@ -32,7 +32,21 @@ export interface Cancellation {
   cancelledAt: Date;
 }
 
+export interface Reschedule {
+  /** La cita como se leyó: se mueve sólo si sigue así. */
+  appointment: Appointment;
+  wall: WallTime;
+}
+
 export interface IAppointments {
+  /**
+   * Mueve la cita, libera su horario y toma el nuevo, en una transacción, y
+   * suma una reprogramación. `"slot-taken"` si el horario nuevo ya está
+   * tomado; `"changed"` si la cita ya no está como se leyó.
+   */
+  reschedule(
+    reschedule: Reschedule,
+  ): Promise<"rescheduled" | "slot-taken" | "changed">;
   /**
    * Cancela y libera el horario, en una transacción. `"changed"` si la cita ya
    * no está activa o se movió desde que se leyó.

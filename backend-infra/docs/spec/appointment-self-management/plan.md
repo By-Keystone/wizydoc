@@ -109,15 +109,50 @@ por su nombre.
   mensajes de Railway. `rescheduleConflictResponse` lo usará también
   reprogramar.
 
+## Reprogramar (5b)
+
+`RescheduleManagedAppointmentUseCase`, en `POST /api/booking/manage/reschedule`
+(`{token, scheduledAt, expectedScheduledAt?}`), en el orden del api de
+Railway:
+1. Abre el link; si no sirve, 404.
+2. Valida `scheduledAt` y `expectedScheduledAt` con
+   `managed-wall-time.schema.ts`; si no, 400.
+3. 409 `APPOINTMENT_CHANGED` si la hora no es la esperada o la cita ya no
+   está activa; 409 `RESCHEDULE_NOT_ALLOWED` a menos de 12 horas o si ya se
+   reprogramó.
+4. El horario nuevo tiene que ser uno que el portal ofrece hoy: dentro de sus
+   366 días, a 12 horas o más, y libre para el mismo médico
+   (`bookableBlocks` y `freeDays` del portal). Si no, 409 `SLOT_TAKEN` con el
+   mensaje de Railway («Otro paciente acaba de tomar el horario del lunes 21
+   de diciembre, 09:00. Elige otro.»). La cita ocupa su propio horario, así
+   que la misma hora tampoco se ofrece; igual se rechaza antes de leer, porque
+   el índice puede tardar en ver la cita.
+5. Una transacción:
+   - `Update` de la cita: la hora de pared, `ScheduledAt`, `GSI1SK` y
+     `GSI2SK`, y `RescheduleCount` + 1. Con la condición de que siga activa,
+     con la misma sede, médico y hora, y sin reprogramar todavía.
+   - `Delete` del horario anterior, sólo si es de esta cita.
+   - `Put` del horario nuevo, sólo si no existe.
+   Si falla la condición de la cita o del horario anterior,
+   `APPOINTMENT_CHANGED`, aunque el horario nuevo también esté tomado: elegir
+   otro no serviría. Si no, si el horario nuevo está tomado o otra reserva lo
+   está escribiendo, `SLOT_TAKEN`. Un choque con otra escritura de la cita es
+   `APPOINTMENT_CHANGED`.
+6. Responde la vista de la cita movida. `BookingMonth` y `BOOKINGS#…` no se
+   tocan: reprogramar no cuenta otra vez en el tope.
+
+Los correos van en 5c.
+
 ## Infraestructura
 
 | Lambda | Tabla |
 |---|---|
 | `GetManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*` |
 | `GetRescheduleSlotsFunction`, `HasRescheduleSlotsFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`, como el portal |
+| `RescheduleManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` y `PutItem` en `SLOT#*` |
 | `CancelManagedAppointmentFunction` | `GetItem` en los mismos, sin la ficha; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*`; SES con sus dos plantillas |
 
-Rutas públicas con la clave de platform, detrás del límite por IP de WAF: `POST api/booking/manage`, `manage/cancel`, `manage/slots` y `manage/has-slots`.
+Rutas públicas con la clave de platform, detrás del límite por IP de WAF: `POST api/booking/manage`, `manage/cancel`, `manage/slots`, `manage/has-slots` y `manage/reschedule`.
 
 `ReserveAppointmentFunction` no cambia de permisos: el hash va en el mismo
 `PutItem` de la cita.
