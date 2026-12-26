@@ -594,7 +594,7 @@ test("el pedido del código escribe sólo sus prefijos, consulta sólo el índic
   }
 });
 
-test("la Lambda del pedido del código recibe los nombres de sus dos plantillas y se crea después de ellas", () => {
+test("la Lambda del pedido del código recibe los nombres de sus dos plantillas y se crea después de ellas, y el stack tiene las plantillas de todos los correos", () => {
   const template = synthesizeBackend();
   const sesTemplates = template.findResources("AWS::SES::Template");
 
@@ -613,6 +613,7 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
       "BackendTest-monthly-cap-warning",
       "BackendTest-password-reset",
       "BackendTest-sign-up-code",
+      "BackendTest-user-invitation",
     ],
   );
   const { Variables } = functionProperties(

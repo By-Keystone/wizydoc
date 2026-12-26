@@ -205,6 +205,15 @@ export type IdempotencyPk = `IDEMPOTENCY#${string}`;
 export const idempotencyPk = (key: string): IdempotencyPk =>
   `IDEMPOTENCY#${key}`;
 
+// La invitación de una persona (docs/spec/user-invitations). Tiene dos
+// escritores: `organizations` al invitar, y `users`, que la lee y la borra al
+// crear la contraseña y la renueva desde «recuperar la contraseña». Una por
+// persona: invitarla otra vez la renueva.
+
+export type InvitationPk = `INVITATION#${string}`;
+export const invitationPk = (userId: string): InvitationPk =>
+  `INVITATION#${userId}`;
+
 // El registro: ítems de `users` que vencen solos con `DeleteAfter`.
 
 export type SignUpCodePk = `SIGN_UP_CODE#${string}`;

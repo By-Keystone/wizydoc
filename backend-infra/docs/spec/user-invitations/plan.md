@@ -16,6 +16,8 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
   contraseña de un invitado: lee la invitación, la borra, y quita
   `PasswordPending` del usuario. Para renovar la invitación desde «recuperar la
   contraseña» escribe el mismo ítem.
+- **La spec dice que la invitación «lo escribe `users`»;** el plan la deja en
+  `organizations`, que es quien invita, y `users` la lee, la borra y la renueva.
 - **El usuario y la invitación tienen dos escritores.** Una prueba de contrato
   por cada uno (`contracts.test.ts`) comprueba que lo que escribe
   `organizations` es lo que leen `users` y `authorization` (la sesión, el
@@ -67,6 +69,10 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
    `attribute_not_exists(PK) OR IssuedAt <= :haceCincoMinutos`, y después el
    correo con la plantilla `user-invitation`. Si el correo falla, se borra la
    invitación recién escrita, condicionado a su `SecretHash`, y responde 500.
+   **Diferencia con Railway:** allí el correo iba dentro de la transacción, y
+   si fallaba el link anterior seguía sirviendo. Aquí ya se reemplazó: el link
+   anterior deja de servir aunque no llegue el nuevo. Volver a invitar lo
+   reenvía.
 
 ## Rutas
 
@@ -96,7 +102,8 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
 | 2a | Las lecturas de DynamoDB: miembros, personas y citas pendientes, con sus contratos. | ~250 |
 | 2b | Los miembros de la sede y los de la organización. | ~300 |
 | 2c | Buscar a una persona por su correo. | ~200 |
-| 3 | Invitar a una sede: la persona, la membership, la invitación y su correo. | ~400 |
+| 3a | Las piezas de la invitación: la clave, el token, su repositorio con el enfriamiento, el usuario de Cognito sin contraseña y el correo con su plantilla. | ~340 |
+| 3b | Invitar a una sede: la ruta, la persona, la membership y el envío. | ~400 |
 | 4 | Invitar a la organización: promover y bajar al administrador. | ~300 |
 | 5 | Cambiar las especialidades de un médico de la sede. | ~200 |
 | 6 | El link: ver, aceptar y crear la contraseña, con WAF. | ~400 |

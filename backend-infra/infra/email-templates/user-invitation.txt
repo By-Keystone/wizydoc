@@ -1,0 +1,9 @@
+Hola {{name}},
+
+Has sido invitado a unirte a {{resourceName}} en WizyDoc. Para aceptar la invitación, abre este enlace:
+
+{{inviteUrl}}
+
+Este enlace vence en 1 día. Si expira, pide al administrador que te envíe una invitación nueva.
+
+Si no esperabas esta invitación, puedes ignorar este correo.
