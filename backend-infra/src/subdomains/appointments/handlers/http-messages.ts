@@ -38,3 +38,4 @@ export const RESCHEDULE_FAILED =
 export const PATIENT_RECORD_NOT_IN_PLAN =
   "Tu plan no incluye la ficha del paciente.";
 export const PATIENTS_FAILED = "No pudimos cargar los pacientes.";
+export const PATIENT_FAILED = "No pudimos cargar la ficha del paciente.";

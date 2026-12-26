@@ -87,6 +87,18 @@ export interface PatientDynamoDBSchema {
   Email: string;
   BirthDate: string;
   CreatedAt: string;
+  // Los que agrega la edición de la ficha (docs/spec/patient-records); una
+  // ficha recién reservada no los tiene.
+  Sex?: string | null;
+  EmergencyContact?: string | null;
+  Insurer?: string | null;
+  BloodType?: string | null;
+  Allergies?: string[];
+  Background?: string | null;
+  Medications?: string | null;
+  AllergiesReviewedAt?: string | null;
+  UpdatedAt?: string;
+  UpdatedBy?: ULID;
   // GSI1: las fichas de la cuenta.
   GSI1PK: AccountPk;
   GSI1SK: PatientPk;

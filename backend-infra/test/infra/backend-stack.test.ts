@@ -174,9 +174,11 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/clinics/{resourceId}/doctors/me/specialties",
       "/api/clinics/{resourceId}/metrics",
       "/api/clinics/{resourceId}/patients",
+      "/api/clinics/{resourceId}/patients/{patientId}",
       "/api/me",
       "/api/organizations",
       "/api/organizations/{resourceId}/patients",
+      "/api/organizations/{resourceId}/patients/{patientId}",
       "/api/organizations/{resourceId}/summary",
       "/api/specialties",
       "/api/users/me/memberships",
@@ -862,7 +864,10 @@ test("toda ruta privada declara su policy y exige la clave de platform y el ID t
 
 // Las memberships leen las sedes sueltas de quien es miembro sólo de ellas,
 // aunque la ruta no sea de una sede (docs/spec/workspace-selection/spec.md).
-const READS_CLINICS_WITHOUT_ROUTE = ["ListMembershipsFunction"];
+const READS_CLINICS_WITHOUT_ROUTE = [
+  "ListMembershipsFunction",
+  "GetOrganizationPatientFunction",
+];
 
 test("toda Lambda de una ruta privada puede leer al usuario de la sesión y sus memberships", () => {
   const template = synthesizeBackend();
@@ -1039,6 +1044,34 @@ test("la lista y la búsqueda de pacientes leen el plan, las fichas de la cuenta
       ]) {
         assert.equal(access[write], undefined, `${name} ${write}`);
       }
+    }
+  }
+});
+
+test("la ficha de un paciente lee el plan, la ficha, las sedes y los médicos de su historial y las citas del paciente, y en la organización sus sedes, sin escribir nada", () => {
+  const template = synthesizeBackend();
+
+  for (const [name, gsi1] of [
+    ["GetClinicPatientFunction", undefined],
+    ["GetOrganizationPatientFunction", ["ORG#*"]],
+  ] as const) {
+    const access = accessByAction(template, name);
+    assert.deepEqual(access["dynamodb:Query (índice)"], gsi1, name);
+    assert.deepEqual(access["dynamodb:Query (índice GSI2)"], ["PATIENT#*"]);
+    for (const prefix of ["ACCOUNT#*", "PATIENT#*", "CLINIC#*", "USER#*"]) {
+      assert.ok(
+        access["dynamodb:GetItem"]?.includes(prefix),
+        `${name} ${prefix}`,
+      );
+    }
+    for (const write of [
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:BatchWriteItem",
+      "dynamodb:ConditionCheckItem",
+    ]) {
+      assert.equal(access[write], undefined, `${name} ${write}`);
     }
   }
 });

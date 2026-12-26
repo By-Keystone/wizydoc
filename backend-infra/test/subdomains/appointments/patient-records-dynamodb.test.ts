@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import type { GetCommandInput, QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import type { PatientSummary } from "../../../src/subdomains/appointments/domain/repository/patient-records.repository";
 import { DynamoDBPatientRecords } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/patient-records";
 import { sequenceClient } from "../../fakes";
@@ -100,7 +100,11 @@ test("las citas de un paciente salen de su índice, con su sede, organización, 
     Items: [
       {
         ItemType: "APPOINTMENT",
+        Id: "01M6MSQWFCK15Q3X04AQEQ0SA1",
         ClinicId: "01M6MSQWFCK15Q3X04AQEQ0SC1",
+        DoctorUserId: "01M6MSQWFCK15Q3X04AQEQ0SD1",
+        Specialty: "Cardiología",
+        DurationMinutes: 30,
         OrganizationId: "01M6MSQWFCK15Q3X04AQEQ0SB1",
         Status: "PENDING",
         ScheduledAt: "2026-12-28T15:00:00.000Z",
@@ -121,10 +125,58 @@ test("las citas de un paciente salen de su índice, con su sede, organización, 
   });
   assert.deepEqual(found, [
     {
+      id: "01M6MSQWFCK15Q3X04AQEQ0SA1",
       clinicId: "01M6MSQWFCK15Q3X04AQEQ0SC1",
+      doctorUserId: "01M6MSQWFCK15Q3X04AQEQ0SD1",
+      specialty: "Cardiología",
+      durationMinutes: 30,
       organizationId: "01M6MSQWFCK15Q3X04AQEQ0SB1",
       status: "PENDING",
       scheduledAt: new Date("2026-12-28T15:00:00.000Z"),
     },
   ]);
+});
+
+test("la ficha se lee por su clave, con la cuenta y los datos de salud, y lo que nunca se editó queda vacío", async () => {
+  const { client, inputs } = sequenceClient(
+    {
+      Item: {
+        ...patientItem(PATIENT),
+        AccountId: ACCOUNT,
+        CreatedAt: "2026-10-01T15:00:00.000Z",
+        BloodType: "O+",
+        Allergies: ["Penicilina"],
+        AllergiesReviewedAt: "2026-11-02T14:00:00.000Z",
+      },
+    },
+    { Item: { ...patientItem(OLDER), ItemType: "PATIENT_DOCUMENT" } },
+  );
+  const records = new DynamoDBPatientRecords(client, "MainTable");
+
+  const found = await records.findPatient(PATIENT);
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: `PATIENT#${PATIENT}`, SK: "!" });
+  assert.deepEqual(found, {
+    id: PATIENT,
+    accountId: ACCOUNT,
+    name: "Lucía",
+    lastName: "Torres",
+    email: "lucia@example.com",
+    phone: "+51987654321",
+    documentType: "DNI",
+    documentNumber: "12345678",
+    birthDate: "1990-05-04",
+    sex: null,
+    emergencyContact: null,
+    insurer: null,
+    bloodType: "O+",
+    allergies: ["Penicilina"],
+    background: null,
+    medications: null,
+    allergiesReviewedAt: new Date("2026-11-02T14:00:00.000Z"),
+    updatedAt: new Date("2026-10-01T15:00:00.000Z"),
+    updatedBy: null,
+  });
+  // Otro tipo de ítem en esa clave no es una ficha.
+  assert.equal(await records.findPatient(OLDER), undefined);
 });

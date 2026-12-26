@@ -7,6 +7,11 @@ import type {
   IPatientRecords,
   PatientSummary,
 } from "../domain/repository/patient-records.repository";
+import {
+  type PatientScopeRequest,
+  type ResolvedScope,
+  resolvePatientScope,
+} from "./patient-scope";
 import type { IAccountPlans } from "./ports/account-plans.port";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
 import type { IOrganizationClinics } from "./ports/organization-clinics.port";
@@ -65,11 +70,6 @@ export const searchPatientsBodySchema = z.object(
   { error: TOO_SHORT },
 );
 
-/** De dónde son los pacientes: una sede o una organización. */
-export type PatientScopeRequest =
-  | { kind: "CLINIC"; clinicId: ULID }
-  | { kind: "ORGANIZATION"; organizationId: ULID };
-
 export interface ListPatientsInput {
   /** La de la membership que resolvió la policy, nunca un dato del pedido. */
   accountId: ULID;
@@ -98,11 +98,6 @@ export type ListPatientsResult =
       nextFrom: ULID | null;
     };
 
-interface ResolvedScope {
-  organizationId: ULID;
-  clinicIds: ULID[];
-}
-
 const isoOrNull = (date: Date | null) => date?.toISOString() ?? null;
 
 /**
@@ -122,7 +117,14 @@ export class ListPatientsUseCase {
   async execute(input: ListPatientsInput): Promise<ListPatientsResult> {
     const plan = await this.plans.findPlan(input.accountId);
     if (!plan || !includesPatientRecord(plan)) return { kind: "not-in-plan" };
-    const scope = await this.resolve(input.accountId, input.scope);
+    const scope = await resolvePatientScope(
+      {
+        directory: this.directory,
+        organizationClinics: this.organizationClinics,
+      },
+      input.accountId,
+      input.scope,
+    );
     if (!scope) return { kind: "not-found" };
     // Una organización sin sedes, recién creada, no tiene pacientes.
     if (scope.clinicIds.length === 0) {
@@ -222,21 +224,5 @@ export class ListPatientsUseCase {
       lastVisitAt: isoOrNull(metrics.lastVisitAt),
       nextAppointmentAt: isoOrNull(metrics.nextAppointmentAt),
     };
-  }
-
-  private async resolve(
-    accountId: ULID,
-    scope: PatientScopeRequest,
-  ): Promise<ResolvedScope | undefined> {
-    if (scope.kind === "ORGANIZATION") {
-      const clinicIds = await this.organizationClinics.findClinicIds(
-        accountId,
-        scope.organizationId,
-      );
-      return { organizationId: scope.organizationId, clinicIds };
-    }
-    const clinic = await this.directory.findClinic(scope.clinicId);
-    if (!clinic || clinic.accountId !== accountId) return undefined;
-    return { organizationId: clinic.organizationId, clinicIds: [clinic.id] };
   }
 }

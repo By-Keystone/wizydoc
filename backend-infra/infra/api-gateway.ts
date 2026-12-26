@@ -112,6 +112,13 @@ export interface ApiGatewayProps {
   platformClientId: string;
 }
 
+/**
+ * Ids del camino, además de {resourceId}, que el handler de la ruta acota a la
+ * cuenta de la membership (docs/spec/patient-records: la ficha de otra cuenta
+ * responde 404). Agregar uno exige esa comprobación y su prueba.
+ */
+const SCOPED_PATH_PARAMETERS = ["patientId"] as const;
+
 export class ApiGateway extends Construct {
   readonly api: apigateway.RestApi;
   private sessionAuthorizer?: apigateway.CognitoUserPoolsAuthorizer;
@@ -198,9 +205,19 @@ export class ApiGateway extends Construct {
     }
     const pathParameters: string[] = path.match(/\{[^}]*\}/g) ?? [];
     const resourceIdParameter = `{${RESOURCE_ID_PARAMETER}}`;
-    if (pathParameters.some((parameter) => parameter !== resourceIdParameter)) {
+    // La policy sólo comprueba {resourceId}. Otro id del camino lo tiene que
+    // acotar el handler a la cuenta de la membership, así que sólo se admiten
+    // los que se revisaron así, y nunca sin el recurso que los encierra.
+    const scoped = SCOPED_PATH_PARAMETERS.map((name) => `{${name}}`);
+    const resourceIndex = pathParameters.indexOf(resourceIdParameter);
+    const isAllowed = (parameter: string, index: number) =>
+      parameter === resourceIdParameter ||
+      (scoped.includes(parameter) &&
+        resourceIndex !== -1 &&
+        index > resourceIndex);
+    if (!pathParameters.every(isAllowed)) {
       throw new Error(
-        `${route}: el único parámetro permitido es ${resourceIdParameter}.`,
+        `${route}: el único parámetro permitido es ${resourceIdParameter}, salvo ${SCOPED_PATH_PARAMETERS.map((name) => `{${name}}`).join(", ")} junto a él.`,
       );
     }
     if (

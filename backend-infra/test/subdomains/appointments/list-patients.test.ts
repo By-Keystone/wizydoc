@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ULID } from "ulid";
-import {
-  ListPatientsUseCase,
-  type PatientScopeRequest,
-} from "../../../src/subdomains/appointments/application/list-patients.usecase";
+import { ListPatientsUseCase } from "../../../src/subdomains/appointments/application/list-patients.usecase";
+import type { PatientScopeRequest } from "../../../src/subdomains/appointments/application/patient-scope";
 import type { AppointmentStatus } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import type { AccountPlan } from "../../../src/subdomains/appointments/domain/monthly-cap";
 import type {
@@ -72,12 +70,20 @@ class FakePatientRecords implements IPatientRecords {
     }
   }
 
+  async findPatient() {
+    return undefined;
+  }
+
   async findAppointmentsOf(id: ULID): Promise<PatientAppointment[]> {
     this.reads.push(id);
     return this.appointments
       .filter(({ patient }) => patientId(patient) === id)
-      .map((appointment) => ({
+      .map((appointment, index) => ({
+        id: `01M6MSQWFCK15Q3X04AQEQ${String(index).padStart(4, "0")}`,
         clinicId: appointment.clinicId,
+        doctorUserId: "01M6MSQWFCK15Q3X04AQEQ0SD1",
+        specialty: "Pediatría",
+        durationMinutes: 30,
         organizationId: appointment.organizationId ?? ORGANIZATION,
         status: appointment.status ?? "PENDING",
         scheduledAt: new Date(

@@ -1,14 +1,20 @@
 import {
   type DynamoDBDocumentClient,
+  GetCommand,
   QueryCommand,
   type QueryCommandOutput,
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
-import { accountPk, patientPk } from "../../../../../dynamodb/keys";
+import {
+  accountPk,
+  NO_SORT_KEY,
+  patientPk,
+} from "../../../../../dynamodb/keys";
 import { queryAllPages } from "../../../../../dynamodb/query-all-pages";
 import type {
   IPatientRecords,
   PatientAppointment,
+  PatientRecord,
   PatientSummary,
 } from "../../../domain/repository/patient-records.repository";
 import {
@@ -96,11 +102,53 @@ export class DynamoDBPatientRecords implements IPatientRecords {
     } while (startKey);
   }
 
+  async findPatient(patientId: ULID): Promise<PatientRecord | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: { PK: patientPk(patientId), SK: NO_SORT_KEY },
+      }),
+    );
+    const item = Item as PatientDynamoDBSchema | undefined;
+    if (item?.ItemType !== PATIENT_ITEM_TYPE) return undefined;
+    return {
+      id: item.Id,
+      accountId: item.AccountId,
+      name: item.Name,
+      lastName: item.LastName,
+      email: item.Email,
+      phone: item.Phone,
+      documentType: item.DocumentType,
+      documentNumber: item.DocumentNumber,
+      birthDate: item.BirthDate,
+      sex: item.Sex ?? null,
+      emergencyContact: item.EmergencyContact ?? null,
+      insurer: item.Insurer ?? null,
+      bloodType: item.BloodType ?? null,
+      allergies: item.Allergies ?? [],
+      background: item.Background ?? null,
+      medications: item.Medications ?? null,
+      allergiesReviewedAt: item.AllergiesReviewedAt
+        ? new Date(item.AllergiesReviewedAt)
+        : null,
+      updatedAt: new Date(item.UpdatedAt ?? item.CreatedAt),
+      updatedBy: item.UpdatedBy ?? null,
+    };
+  }
+
   async findAppointmentsOf(patientId: ULID): Promise<PatientAppointment[]> {
     const items = await queryAllPages<
       Pick<
         AppointmentDynamoDBSchema,
-        "ItemType" | "ClinicId" | "OrganizationId" | "Status" | "ScheduledAt"
+        | "ItemType"
+        | "Id"
+        | "ClinicId"
+        | "DoctorUserId"
+        | "Specialty"
+        | "DurationMinutes"
+        | "OrganizationId"
+        | "Status"
+        | "ScheduledAt"
       >
     >(this.client, {
       TableName: this.tableName,
@@ -108,7 +156,7 @@ export class DynamoDBPatientRecords implements IPatientRecords {
       KeyConditionExpression:
         "GSI2PK = :patient AND begins_with(GSI2SK, :prefix)",
       ProjectionExpression:
-        "ItemType, ClinicId, OrganizationId, #Status, ScheduledAt",
+        "ItemType, Id, ClinicId, DoctorUserId, Specialty, DurationMinutes, OrganizationId, #Status, ScheduledAt",
       ExpressionAttributeNames: { "#Status": "Status" },
       ExpressionAttributeValues: {
         ":patient": patientPk(patientId),
@@ -118,7 +166,11 @@ export class DynamoDBPatientRecords implements IPatientRecords {
     return items
       .filter(({ ItemType }) => ItemType === APPOINTMENT_ITEM_TYPE)
       .map((item) => ({
+        id: item.Id,
         clinicId: item.ClinicId,
+        doctorUserId: item.DoctorUserId,
+        specialty: item.Specialty,
+        durationMinutes: item.DurationMinutes,
         organizationId: item.OrganizationId,
         status: item.Status,
         scheduledAt: new Date(item.ScheduledAt),
