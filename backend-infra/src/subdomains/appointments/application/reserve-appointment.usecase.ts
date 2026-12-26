@@ -10,7 +10,12 @@ import {
 } from "../../../clinic-time";
 import { doctorDisplayName } from "../domain/doctor-name";
 import { maskName } from "../domain/masked-name";
+import {
+  accessTokenOf,
+  createAccessSecret,
+} from "../domain/appointment-access";
 import { monthlyCapOf } from "../domain/monthly-cap";
+import { includesSelfManagement } from "../domain/plan-features";
 import { DOCUMENT_TYPES, documentNumberSchema } from "../domain/patient.entity";
 import { patientPhoneSchema } from "../domain/patient-phone";
 import { type VisitorId, visitorIdSchema } from "../domain/visitor-id";
@@ -176,6 +181,11 @@ export class ReserveAppointmentUseCase {
 
     const plan = await this.plans.findPlan(clinic.accountId);
     if (!plan) throw new Error("La cuenta de la sede no tiene suscripción");
+    // El link de autogestión, sólo en los planes que lo incluyen
+    // (docs/spec/appointment-self-management).
+    const access = includesSelfManagement(plan)
+      ? createAccessSecret()
+      : undefined;
 
     const result = await this.bookAppointment.execute({
       accountId: clinic.accountId,
@@ -196,6 +206,7 @@ export class ReserveAppointmentUseCase {
         birthDate: input.patient.birthDate,
       },
       monthlyCap: monthlyCapOf(plan),
+      ...(access && { accessSecretHash: access.secretHash }),
     });
     if (result.kind === "slot-taken") return { kind: "slot-unavailable" };
     if (result.kind === "cap-reached") {
@@ -223,6 +234,9 @@ export class ReserveAppointmentUseCase {
         clinicName: clinic.name,
         clinicAddress: clinic.address,
         scheduledAt: formatClinicDateTime(result.appointment.scheduledAt),
+        ...(access && {
+          accessToken: accessTokenOf(result.appointment.id, access.secret),
+        }),
       });
     } catch (error) {
       // La cita ya existe: un error haría que el paciente reintente y choque

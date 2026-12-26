@@ -44,6 +44,13 @@ export interface Appointment {
   bookedAt: Date;
   /** El mes de Lima en que se reservó (`AAAA-MM`): el que cuenta el tope. */
   bookingMonth: string;
+  /**
+   * El hash del secreto del link de autogestión; sólo en planes de pago
+   * (docs/spec/appointment-self-management).
+   */
+  accessSecretHash?: string;
+  /** Cuántas veces la reprogramó el paciente: 0 o 1. */
+  rescheduleCount: number;
 }
 
 export interface NewAppointmentInput {
@@ -54,6 +61,7 @@ export interface NewAppointmentInput {
   patientId: ULID;
   specialty: string;
   wall: WallTime;
+  accessSecretHash?: string;
 }
 
 /**
@@ -72,4 +80,5 @@ export const createAppointment = (
   status: "PENDING",
   bookedAt: now,
   bookingMonth: clinicMonthOf(now),
+  rescheduleCount: 0,
 });

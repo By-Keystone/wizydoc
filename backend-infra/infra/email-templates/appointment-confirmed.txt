@@ -7,4 +7,8 @@ Especialidad: {{specialty}}
 Fecha y hora: {{scheduledAt}}
 Lugar: {{clinicName}}, {{clinicAddress}}
 
-Si no reservaste esta cita, ignora este correo.
+{{#if manageUrl}}Gestionar mi cita: {{manageUrl}}
+
+Puedes cancelar o reprogramar hasta 12 horas antes de tu cita, y reprogramar una sola vez. No compartas este enlace: da acceso a tu cita.
+
+{{/if}}Si no reservaste esta cita, ignora este correo.

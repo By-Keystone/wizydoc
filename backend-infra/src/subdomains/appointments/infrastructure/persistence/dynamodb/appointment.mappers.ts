@@ -43,10 +43,34 @@ export const fromAppointmentToDynamo = (
   Status: appointment.status,
   BookedAt: appointment.bookedAt.toISOString(),
   BookingMonth: appointment.bookingMonth,
+  ...(appointment.accessSecretHash && {
+    AccessSecretHash: appointment.accessSecretHash,
+  }),
+  RescheduleCount: appointment.rescheduleCount,
   GSI1PK: clinicPk(appointment.clinicId),
   GSI1SK: appointmentGsiSk(appointment.scheduledAt, appointment.id),
   GSI2PK: patientPk(appointment.patientId),
   GSI2SK: appointmentGsiSk(appointment.scheduledAt, appointment.id),
+});
+
+export const fromDynamoToAppointment = (
+  item: AppointmentDynamoDBSchema,
+): Appointment => ({
+  id: item.Id,
+  accountId: item.AccountId,
+  organizationId: item.OrganizationId,
+  clinicId: item.ClinicId,
+  doctorUserId: item.DoctorUserId,
+  patientId: item.PatientId,
+  specialty: item.Specialty,
+  wall: { date: item.WallDate, time: item.WallTime },
+  scheduledAt: new Date(item.ScheduledAt),
+  durationMinutes: item.DurationMinutes,
+  status: item.Status,
+  bookedAt: new Date(item.BookedAt),
+  bookingMonth: item.BookingMonth,
+  ...(item.AccessSecretHash && { accessSecretHash: item.AccessSecretHash }),
+  rescheduleCount: item.RescheduleCount ?? 0,
 });
 
 export const fromTakenSlotToDynamo = (

@@ -20,3 +20,7 @@ export const CLINIC_METRICS_FAILED =
   "No pudimos cargar las métricas de la sede. Intenta de nuevo.";
 export const CLINIC_METRICS_NOT_IN_PLAN =
   "Tu plan no incluye las métricas de la sede.";
+export const MANAGE_LINK_UNAVAILABLE = "Este enlace ya no está disponible.";
+export const MANAGE_LINK_UNAVAILABLE_CODE = "NOT_FOUND";
+export const MANAGE_VIEW_FAILED =
+  "No pudimos cargar tu cita. Intenta de nuevo.";

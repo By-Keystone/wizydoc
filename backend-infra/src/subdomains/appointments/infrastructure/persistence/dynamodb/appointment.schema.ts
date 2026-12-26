@@ -37,6 +37,9 @@ export interface AppointmentDynamoDBSchema {
   Status: AppointmentStatus;
   BookedAt: string;
   BookingMonth: string;
+  AccessSecretHash?: string;
+  /** Falta en las citas de antes de la autogestión: vale 0. */
+  RescheduleCount?: number;
   // GSI1: la agenda de la sede. GSI2: el historial del paciente.
   GSI1PK: ClinicPk;
   GSI1SK: AppointmentGsiSk;

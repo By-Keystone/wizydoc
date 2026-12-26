@@ -40,7 +40,35 @@ test("la confirmación va a su plantilla, al correo escrito, con los datos de la
     clinicName: "Sede Miraflores",
     clinicAddress: "Av. Larco 123",
     scheduledAt: "lunes, 21 de diciembre de 2026, 9:00 a. m.",
+    // En Gratis, sin link: la plantilla omite «Gestionar mi cita».
+    manageUrl: "",
   });
+});
+
+test("en un plan de pago, la confirmación lleva el link de la cita en la ruta de platform", async () => {
+  const { sesClient, inputs } = capturingSes();
+  const token = `01JF0000000000000000000APT.${"A".repeat(43)}`;
+
+  await new SesAppointmentEmails(sesClient, {
+    fromAddress: "WizyDoc <citas@wizydoc.app>",
+    ...SETTINGS,
+  }).sendConfirmation({
+    to: "lucia@example.com",
+    patientName: "Lucía",
+    doctorName: "Dra. Ana Pérez",
+    specialty: "Pediatría",
+    clinicName: "Sede Miraflores",
+    clinicAddress: "Av. Larco 123",
+    scheduledAt: "lunes, 21 de diciembre de 2026, 9:00 a. m.",
+    accessToken: token,
+  });
+
+  const data = JSON.parse(inputs[0]?.Content?.Template?.TemplateData ?? "");
+  assert.equal(
+    data.manageUrl,
+    `https://app.wizydoc.app/appointment/manage/${token}`,
+  );
+  assert.equal("accessToken" in data, false);
 });
 
 const notice = {

@@ -27,6 +27,7 @@ import {
 } from "../../fakes";
 import { MissedBookingRecorder } from "../../../src/subdomains/appointments/application/missed-booking-recorder";
 import { MonthlyCapNotifier } from "../../../src/subdomains/appointments/application/monthly-cap-notifier";
+import { ManagedAppointments } from "../../../src/subdomains/appointments/application/managed-appointment";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const OTHER_ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA2";
@@ -96,6 +97,7 @@ const reserveFlow = ({
   return {
     directory,
     appointments,
+    plans,
     emails,
     missedBookings,
     owners,
@@ -457,4 +459,30 @@ test("el aviso del tope cuenta la reserva en el mes de Lima: el 31 de diciembre 
   const [notice] = flow.emails.capNotices;
   assert.equal(notice.monthName, "diciembre");
   assert.equal(notice.renewsOn, "1 de enero");
+});
+
+test("al reservar en un plan de pago, el correo trae «Gestionar mi cita» con el link; en Gratis, no", async () => {
+  for (const plan of ["CONSULTORIO", "CLINICA", "RED"] as const) {
+    const flow = reserveFlow({ plan });
+
+    await flow.call();
+
+    const [created] = flow.appointments.appointments;
+    const token = flow.emails.sent[0].accessToken;
+    assert.ok(token, plan);
+    // El link del correo abre la cita que guardó la reserva, y el secreto no
+    // queda en la cita: sólo su hash.
+    const opened = await new ManagedAppointments(
+      flow.appointments,
+      flow.plans,
+    ).open(token, NOW);
+    assert.equal(opened?.id, created.id, plan);
+    assert.ok(created.accessSecretHash, plan);
+    assert.ok(!token.endsWith(created.accessSecretHash ?? ""), plan);
+  }
+
+  const free = reserveFlow({ plan: "FREE" });
+  await free.call();
+  assert.equal(free.emails.sent[0].accessToken, undefined);
+  assert.equal(free.appointments.appointments[0].accessSecretHash, undefined);
 });

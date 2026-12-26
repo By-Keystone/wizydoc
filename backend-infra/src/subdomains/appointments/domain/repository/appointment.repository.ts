@@ -25,6 +25,8 @@ export type BookingOutcome =
   | "conflict";
 
 export interface IAppointments {
+  /** La cita por su id, con lectura consistente: el link la lee recién creada. */
+  findById(appointmentId: ULID): Promise<Appointment | undefined>;
   findPatientId(
     accountId: ULID,
     document: PatientDocument,
