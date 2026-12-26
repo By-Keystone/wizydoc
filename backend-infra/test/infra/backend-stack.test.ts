@@ -1076,6 +1076,54 @@ test("la ficha de un paciente lee el plan, la ficha, las sedes y los médicos de
   }
 });
 
+test("la única ruta PATCH es editar la ficha, en la sede y en la organización, y sólo cambia la ficha de la cuenta", () => {
+  const template = synthesizeBackend();
+
+  const patchRoutes = Object.values(
+    template.findResources("AWS::ApiGateway::Method", {
+      Properties: { HttpMethod: "PATCH" },
+    }),
+  ).map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref));
+  assert.deepEqual(patchRoutes.sort(), [
+    "/api/clinics/{resourceId}/patients/{patientId}",
+    "/api/organizations/{resourceId}/patients/{patientId}",
+  ]);
+
+  for (const [name, gsi1] of [
+    ["UpdateClinicPatientFunction", undefined],
+    ["UpdateOrganizationPatientFunction", ["ORG#*"]],
+  ] as const) {
+    const access = accessByAction(template, name);
+    assert.deepEqual(access["dynamodb:UpdateItem"], ["PATIENT#*"], name);
+    assert.deepEqual(access["dynamodb:Query (índice)"], gsi1, name);
+    assert.deepEqual(
+      access["dynamodb:Query (índice GSI2)"],
+      ["PATIENT#*"],
+      name,
+    );
+    for (const prefix of ["ACCOUNT#*", "PATIENT#*"]) {
+      assert.ok(
+        access["dynamodb:GetItem"]?.includes(prefix),
+        `${name} ${prefix}`,
+      );
+    }
+    // La sede sólo la lee la policy de la ruta de sede.
+    assert.equal(
+      access["dynamodb:GetItem"]?.includes("CLINIC#*"),
+      name === "UpdateClinicPatientFunction",
+      name,
+    );
+    for (const write of [
+      "dynamodb:PutItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:BatchWriteItem",
+      "dynamodb:ConditionCheckItem",
+    ]) {
+      assert.equal(access[write], undefined, `${name} ${write}`);
+    }
+  }
+});
+
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {
   const template = synthesizeBackend();
 

@@ -6,12 +6,14 @@ import { getClient } from "../../../dynamodb/client";
 import { requireEnv } from "../../../env";
 import { GetPatientUseCase } from "../application/get-patient.usecase";
 import { ListPatientsUseCase } from "../application/list-patients.usecase";
+import { UpdatePatientUseCase } from "../application/update-patient.usecase";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
 import { DynamoDBOrganizationClinics } from "../infrastructure/persistence/dynamodb/organization-clinics";
 import { DynamoDBPatientRecords } from "../infrastructure/persistence/dynamodb/patient-records";
 import type { GetPatientHttpDependencies } from "./get-patient.http";
 import type { ListPatientsHttpDependencies } from "./list-patients.http";
+import type { UpdatePatientHttpDependencies } from "./update-patient.http";
 
 /**
  * Las piezas de la lista y de la búsqueda. La misma Lambda, con otra policy,
@@ -66,3 +68,31 @@ export const buildPatientDependencies = (): GetPatientHttpDependencies => {
       routePolicy.resourceType === "ORGANIZATION" ? "ORGANIZATION" : "CLINIC",
   };
 };
+
+/** Las piezas de la edición: el mismo alcance que la ficha. */
+export const buildUpdatePatientDependencies =
+  (): UpdatePatientHttpDependencies => {
+    const tableName = requireEnv("TABLE_NAME");
+    const documentClient = getClient();
+    const routePolicy = readRoutePolicy();
+    return {
+      authorizeRequest: new AuthorizeRequestUseCase(
+        new SessionRepository(documentClient, tableName),
+        new DynamoDBClinicOrganizations(documentClient, tableName),
+        routePolicy,
+      ),
+      updatePatient: new UpdatePatientUseCase(
+        new DynamoDBAccountPlans(documentClient, tableName),
+        {
+          directory: new DynamoDBBookingDirectory(documentClient, tableName),
+          organizationClinics: new DynamoDBOrganizationClinics(
+            documentClient,
+            tableName,
+          ),
+        },
+        new DynamoDBPatientRecords(documentClient, tableName),
+      ),
+      resourceType:
+        routePolicy.resourceType === "ORGANIZATION" ? "ORGANIZATION" : "CLINIC",
+    };
+  };
