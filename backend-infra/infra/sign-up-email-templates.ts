@@ -25,10 +25,12 @@ export class SignUpEmailTemplates extends Construct {
   readonly monthlyCapReached: SignUpEmailTemplate;
   // El enlace para crear una contraseña nueva (docs/spec/password-reset).
   readonly passwordReset: SignUpEmailTemplate;
-  // Los avisos de una cita cancelada desde el link
+  // Los avisos de una cita cancelada o reprogramada desde el link
   // (docs/spec/appointment-self-management).
   readonly appointmentCancelledPatient: SignUpEmailTemplate;
   readonly appointmentCancelledDoctor: SignUpEmailTemplate;
+  readonly appointmentRescheduledPatient: SignUpEmailTemplate;
+  readonly appointmentRescheduledDoctor: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -64,6 +66,14 @@ export class SignUpEmailTemplates extends Construct {
     this.appointmentCancelledDoctor = this.template(
       "appointment-cancelled-doctor",
       "Tu paciente ha cancelado su cita en {{clinicName}}",
+    );
+    this.appointmentRescheduledPatient = this.template(
+      "appointment-rescheduled-patient",
+      "Tu cita se ha reprogramado para el {{dayMonth}} a las {{time}}",
+    );
+    this.appointmentRescheduledDoctor = this.template(
+      "appointment-rescheduled-doctor",
+      "Tu paciente ha reprogramado la cita en {{clinicName}}",
     );
   }
 

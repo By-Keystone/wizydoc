@@ -5,7 +5,7 @@ import type { ApiGatewayEvent } from "../../../http/api-gateway";
 import { CancelManagedAppointmentUseCase } from "../application/cancel-managed-appointment.usecase";
 import { ManagedAppointmentViews } from "../application/get-managed-appointment.usecase";
 import { ManagedAppointments } from "../application/managed-appointment";
-import { SesCancellationEmails } from "../infrastructure/email/ses/cancellation-emails";
+import { SesSelfManagementEmails } from "../infrastructure/email/ses/self-management-emails";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { AppointmentRepository } from "../infrastructure/persistence/dynamodb/appointment.repository";
 import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
@@ -27,10 +27,12 @@ const dependencies = {
     appointments,
     directory,
     contacts: new DynamoDBOwnerContacts(documentClient, tableName),
-    emails: new SesCancellationEmails(new SESv2Client({}), {
+    emails: new SesSelfManagementEmails(new SESv2Client({}), {
       fromAddress: requireEnv("EMAIL_FROM"),
-      patientTemplate: requireEnv("APPOINTMENT_CANCELLED_PATIENT_TEMPLATE"),
-      doctorTemplate: requireEnv("APPOINTMENT_CANCELLED_DOCTOR_TEMPLATE"),
+      templates: {
+        cancelledPatient: requireEnv("APPOINTMENT_CANCELLED_PATIENT_TEMPLATE"),
+        cancelledDoctor: requireEnv("APPOINTMENT_CANCELLED_DOCTOR_TEMPLATE"),
+      },
       frontendUrl: requireEnv("FRONTEND_URL"),
     }),
   }),

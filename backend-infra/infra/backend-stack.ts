@@ -613,8 +613,16 @@ export class BackendStack extends Stack {
       "appointments",
       "RescheduleManagedAppointmentFunction",
       "reschedule-managed-appointment",
-      "Reschedules an appointment from its self-management link.",
-      { TABLE_NAME: database.table.tableName },
+      "Reschedules an appointment from its self-management link and emails the patient and the doctor.",
+      {
+        TABLE_NAME: database.table.tableName,
+        EMAIL_FROM: props.emailFrom,
+        APPOINTMENT_RESCHEDULED_PATIENT_TEMPLATE:
+          emailTemplates.appointmentRescheduledPatient.name,
+        APPOINTMENT_RESCHEDULED_DOCTOR_TEMPLATE:
+          emailTemplates.appointmentRescheduledDoctor.name,
+        FRONTEND_URL: props.frontendUrl,
+      },
     );
     apiGateway.api.root
       .resourceForPath("api/booking/manage/reschedule")
@@ -632,6 +640,14 @@ export class BackendStack extends Stack {
       database.table,
       ORGANIZATION_INDEX,
       ["CLINIC#*"],
+    );
+    // Sin las plantillas creadas, el primer aviso fallaría.
+    rescheduleManagedAppointmentFunction.node.addDependency(emailTemplates);
+    rescheduleManagedAppointmentFunction.addToRolePolicy(
+      sendEmailWithTemplates([
+        emailTemplates.appointmentRescheduledPatient,
+        emailTemplates.appointmentRescheduledDoctor,
+      ]),
     );
 
     const cancelManagedAppointmentFunction = this.subdomainFunction(

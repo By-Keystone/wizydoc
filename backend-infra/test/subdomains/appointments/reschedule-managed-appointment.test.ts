@@ -3,17 +3,25 @@ import { test } from "node:test";
 import { GetDoctorSlotsUseCase } from "../../../src/subdomains/appointments/application/get-doctor-slots.usecase";
 import { ManagedAppointmentViews } from "../../../src/subdomains/appointments/application/get-managed-appointment.usecase";
 import { ManagedAppointments } from "../../../src/subdomains/appointments/application/managed-appointment";
-import { RescheduleManagedAppointmentUseCase } from "../../../src/subdomains/appointments/application/reschedule-managed-appointment.usecase";
+import {
+  type RescheduleManagedAppointmentDependencies,
+  RescheduleManagedAppointmentUseCase,
+} from "../../../src/subdomains/appointments/application/reschedule-managed-appointment.usecase";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import {
   accessTokenOf,
   createAccessSecret,
 } from "../../../src/subdomains/appointments/domain/appointment-access";
 import { handleRescheduleManagedAppointment } from "../../../src/subdomains/appointments/handlers/reschedule-managed-appointment.http";
+import type {
+  DoctorRescheduleNotice,
+  PatientRescheduleNotice,
+} from "../../../src/subdomains/appointments/application/ports/self-management-emails.port";
 import {
   InMemoryAccountPlans,
   InMemoryAppointments,
   InMemoryBookingDirectory,
+  InMemoryOwnerContacts,
 } from "../../fakes";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
@@ -27,6 +35,21 @@ const NOW = new Date("2026-12-20T13:00:00.000Z");
 const LATE = new Date("2026-12-21T02:30:00.000Z");
 const slot = (date: string, time: string) => `${SEDE}#${ANA}#${date}T${time}`;
 
+class RecordingRescheduleEmails {
+  readonly patients: PatientRescheduleNotice[] = [];
+  readonly doctors: DoctorRescheduleNotice[] = [];
+  failPatient = false;
+
+  async sendRescheduleToPatient(notice: PatientRescheduleNotice) {
+    if (this.failPatient) throw new Error("SES no disponible");
+    this.patients.push(notice);
+  }
+
+  async sendRescheduleToDoctor(notice: DoctorRescheduleNotice) {
+    this.doctors.push(notice);
+  }
+}
+
 const setup = () => {
   const access = createAccessSecret();
   const appointment = createAppointment(
@@ -39,6 +62,7 @@ const setup = () => {
       specialty: "Pediatría",
       wall: { date: "2026-12-21", time: "09:00" },
       accessSecretHash: access.secretHash,
+      contactEmail: "lucia.reserva@example.com",
     },
     new Date("2026-12-14T15:10:00.000Z"),
   );
@@ -73,27 +97,45 @@ const setup = () => {
       endTime: "11:00",
     })),
   );
+  const contacts = new InMemoryOwnerContacts();
+  contacts.users.set(ANA, {
+    email: "ana@example.com",
+    givenName: "Ana",
+    familyName: "Rojas",
+  });
+  const emails = new RecordingRescheduleEmails();
   const token = accessTokenOf(appointment.id, access.secret);
-  const call = async (body: Record<string, unknown>, now = NOW) => {
+  const useCase = (
+    overrides: Partial<RescheduleManagedAppointmentDependencies> = {},
+    now = NOW,
+  ) =>
+    new RescheduleManagedAppointmentUseCase({
+      managed: new ManagedAppointments(appointments, plans),
+      views: new ManagedAppointmentViews(directory),
+      appointments,
+      doctorSlots: new GetDoctorSlotsUseCase(
+        directory,
+        appointments,
+        () => now,
+      ),
+      directory,
+      contacts,
+      emails,
+      now: () => now,
+      ...overrides,
+    });
+  const call = async (
+    body: Record<string, unknown>,
+    now = NOW,
+    overrides: Partial<RescheduleManagedAppointmentDependencies> = {},
+  ) => {
     const response = await handleRescheduleManagedAppointment(
       { body: JSON.stringify({ token, ...body }), headers: {} },
-      {
-        rescheduleManagedAppointment: new RescheduleManagedAppointmentUseCase({
-          managed: new ManagedAppointments(appointments, plans),
-          views: new ManagedAppointmentViews(directory),
-          appointments,
-          doctorSlots: new GetDoctorSlotsUseCase(
-            directory,
-            appointments,
-            () => now,
-          ),
-          now: () => now,
-        }),
-      },
+      { rescheduleManagedAppointment: useCase(overrides, now) },
     );
     return { status: response.statusCode, body: JSON.parse(response.body) };
   };
-  return { appointment, appointments, token, call };
+  return { appointment, appointments, emails, token, call, useCase };
 };
 
 const stored = (flow: ReturnType<typeof setup>) =>
@@ -270,4 +312,91 @@ test("mover la cita a su misma hora responde 409 SLOT_TAKEN sin llegar a la tran
   assert.equal(status, 409);
   assert.equal(body.code, "SLOT_TAKEN");
   assert.equal(transactions, 0);
+});
+
+test("avisa al paciente y al médico, con la hora anterior y la nueva", async () => {
+  const flow = setup();
+
+  await flow.call({ scheduledAt: "2026-12-22T10:30" });
+
+  assert.deepEqual(flow.emails.patients, [
+    {
+      // Al correo de la reserva, con el link y sin nombre.
+      to: "lucia.reserva@example.com",
+      accessToken: flow.token,
+      scheduledAt: "martes, 22 de diciembre de 2026, 10:30 a. m.",
+      dayMonth: "22/12",
+      time: "10:30",
+      durationMinutes: 30,
+      specialty: "Pediatría",
+      doctorName: "Dra. Ana Rojas",
+      clinicName: "Sede Miraflores",
+      clinicAddress: "Av. Larco 123",
+    },
+  ]);
+  assert.deepEqual(flow.emails.doctors, [
+    {
+      to: "ana@example.com",
+      doctorName: "Ana",
+      doctorFullName: "Dra. Ana Rojas",
+      clinicName: "Sede Miraflores",
+      previousScheduledAt: "lunes, 21 de diciembre de 2026, 9:00 a. m.",
+      scheduledAt: "martes, 22 de diciembre de 2026, 10:30 a. m.",
+      durationMinutes: 30,
+      specialty: "Pediatría",
+      accountId: ACCOUNT,
+      clinicId: SEDE,
+    },
+  ]);
+});
+
+test("si falla un correo, la cita queda reprogramada igual, el otro aviso sale y responde 200", async () => {
+  const flow = setup();
+  flow.emails.failPatient = true;
+  const logged: unknown[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => logged.push(...args);
+  try {
+    const { status } = await flow.call({ scheduledAt: "2026-12-22T10:30" });
+    assert.equal(status, 200);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(stored(flow).rescheduleCount, 1);
+  assert.equal(flow.emails.doctors.length, 1);
+  const log = JSON.stringify(logged);
+  assert.ok(!log.includes(flow.token));
+  assert.ok(!log.includes("@example.com"));
+});
+
+test("si no se reprograma, no avisa a nadie", async () => {
+  const flow = setup();
+
+  await flow.call({ scheduledAt: "2026-12-22T15:00" });
+
+  assert.equal(flow.emails.patients.length + flow.emails.doctors.length, 0);
+});
+
+test("si fallan las lecturas de los avisos, la cita queda reprogramada y responde 200 sin correos", async () => {
+  const flow = setup();
+  const original = console.error;
+  console.error = () => {};
+  try {
+    const { status } = await flow.call(
+      { scheduledAt: "2026-12-22T10:30" },
+      NOW,
+      {
+        contacts: {
+          findUser: async () => {
+            throw new Error("DynamoDB no disponible");
+          },
+        },
+      },
+    );
+    assert.equal(status, 200);
+  } finally {
+    console.error = original;
+  }
+  assert.equal(stored(flow).rescheduleCount, 1);
+  assert.equal(flow.emails.patients.length + flow.emails.doctors.length, 0);
 });

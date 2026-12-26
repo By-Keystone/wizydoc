@@ -1,0 +1,17 @@
+{{#if doctorName}}Hola, {{doctorName}}:{{else}}Hola:{{/if}}
+
+Tu paciente reprogramó su cita desde el enlace de autogestión.
+
+Antes: {{previousScheduledAt}}
+Ahora: {{scheduledAt}}
+
+Nueva cita
+Fecha y hora: {{scheduledAt}}
+Duración: {{durationMinutes}} minutos
+Especialidad: {{specialty}}
+{{#if doctorFullName}}Profesional: {{doctorFullName}}
+{{/if}}Sede: {{clinicName}}
+
+No tienes que hacer nada. Consulta tu agenda en WizyDoc para ver el detalle.
+
+Ver mi agenda: {{agendaUrl}}

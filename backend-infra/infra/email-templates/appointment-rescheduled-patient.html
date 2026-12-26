@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+  <body style="margin:0;padding:24px 0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;color:#000000;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;">
+            <tr>
+              <td style="padding:40px;">
+                <p style="margin:0 0 16px;font-size:20px;font-weight:bold;">Hola:</p>
+                <p style="margin:0 0 24px;font-size:16px;line-height:24px;">Tu cita se reprogramó. Estos son los detalles de tu nueva cita:</p>
+                <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Fecha y hora:</strong> {{scheduledAt}}</p>
+                <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Duración:</strong> {{durationMinutes}} minutos</p>
+                <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Especialidad:</strong> {{specialty}}</p>
+                {{#if doctorName}}<p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Profesional:</strong> {{doctorName}}</p>{{/if}}
+                <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Sede:</strong> {{clinicName}}</p>
+                <p style="margin:0 0 24px;font-size:16px;line-height:24px;"><strong>Dirección:</strong> {{clinicAddress}}</p>
+                <p style="margin:0 0 24px;font-size:16px;line-height:24px;">Te recomendamos llegar unos minutos antes de la hora indicada.</p>
+                <p style="margin:0 0 16px;"><a href="{{manageUrl}}" style="display:inline-block;padding:12px 24px;background-color:#0E8C82;color:#ffffff;font-size:16px;text-decoration:none;border-radius:4px;">Gestionar mi cita</a></p>
+                <p style="margin:0;font-size:14px;line-height:20px;color:#555555;">Es el mismo enlace de antes. Ya reprogramaste esta cita una vez: desde el enlace solo puedes cancelarla, hasta 12 horas antes. No compartas este enlace: da acceso a tu cita.</p>
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

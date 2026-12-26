@@ -591,6 +591,8 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
       "BackendTest-appointment-cancelled-doctor",
       "BackendTest-appointment-cancelled-patient",
       "BackendTest-appointment-confirmed",
+      "BackendTest-appointment-rescheduled-doctor",
+      "BackendTest-appointment-rescheduled-patient",
       "BackendTest-monthly-cap-reached",
       "BackendTest-monthly-cap-warning",
       "BackendTest-password-reset",
@@ -964,7 +966,7 @@ test("los horarios para reprogramar sólo leen la cita, el plan, la sede, el mé
   }
 });
 
-test("reprogramar desde el link lee lo de los horarios, mueve la cita, libera su horario y toma el nuevo", () => {
+test("reprogramar desde el link lee lo de los horarios, mueve la cita, libera su horario, toma el nuevo y manda sus dos correos", () => {
   const template = synthesizeBackend();
 
   assert.deepEqual(
@@ -977,6 +979,14 @@ test("reprogramar desde el link lee lo de los horarios, mueve la cita, libera su
       "dynamodb:UpdateItem": ["APPOINTMENT#*"],
     },
   );
+  const policy = policyFor(template, "RescheduleManagedAppointmentFunction");
+  assert.ok(
+    policy.includes(":template/BackendTest-appointment-rescheduled-patient"),
+  );
+  assert.ok(
+    policy.includes(":template/BackendTest-appointment-rescheduled-doctor"),
+  );
+  assert.ok(!policy.includes("appointment-cancelled"));
 });
 
 test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, sin la ficha, cancela la cita, libera su horario y manda sus dos correos", () => {
@@ -997,6 +1007,7 @@ test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, s
   assert.ok(
     policy.includes(":template/BackendTest-appointment-cancelled-doctor"),
   );
+  assert.ok(!policy.includes("appointment-rescheduled"));
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {
