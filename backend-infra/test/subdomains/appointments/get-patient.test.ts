@@ -76,6 +76,9 @@ class FakeRecords implements IPatientRecords {
   async findAppointmentsOf(id: ULID) {
     return id === PATIENT ? this.appointments : [];
   }
+  async updatePatient() {
+    return false;
+  }
 }
 
 const CLINICS: Record<string, { name: string; organizationId: ULID }> = {

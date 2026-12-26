@@ -1,8 +1,10 @@
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import {
   type DynamoDBDocumentClient,
   GetCommand,
   QueryCommand,
   type QueryCommandOutput,
+  UpdateCommand,
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
 import {
@@ -15,6 +17,7 @@ import type {
   IPatientRecords,
   PatientAppointment,
   PatientRecord,
+  PatientRecordChange,
   PatientSummary,
 } from "../../../domain/repository/patient-records.repository";
 import {
@@ -23,6 +26,25 @@ import {
   PATIENT_ITEM_TYPE,
   type PatientDynamoDBSchema,
 } from "./appointment.schema";
+
+// El atributo de cada campo que se edita.
+const CHANGE_ATTRIBUTES = {
+  name: "Name",
+  lastName: "LastName",
+  phone: "Phone",
+  email: "Email",
+  birthDate: "BirthDate",
+  sex: "Sex",
+  emergencyContact: "EmergencyContact",
+  insurer: "Insurer",
+  bloodType: "BloodType",
+  allergies: "Allergies",
+  background: "Background",
+  medications: "Medications",
+} as const satisfies Record<
+  Exclude<keyof PatientRecordChange, "allergiesReview">,
+  keyof PatientDynamoDBSchema
+>;
 
 const ACCOUNT_INDEX = "GSI1";
 const PATIENT_INDEX = "GSI2";
@@ -95,7 +117,7 @@ export class DynamoDBPatientRecords implements IPatientRecords {
           phone: item.Phone,
           documentType: item.DocumentType,
           documentNumber: item.DocumentNumber,
-          birthDate: item.BirthDate,
+          birthDate: item.BirthDate ?? null,
         };
       }
       startKey = LastEvaluatedKey;
@@ -120,7 +142,7 @@ export class DynamoDBPatientRecords implements IPatientRecords {
       phone: item.Phone,
       documentType: item.DocumentType,
       documentNumber: item.DocumentNumber,
-      birthDate: item.BirthDate,
+      birthDate: item.BirthDate ?? null,
       sex: item.Sex ?? null,
       emergencyContact: item.EmergencyContact ?? null,
       insurer: item.Insurer ?? null,
@@ -175,5 +197,69 @@ export class DynamoDBPatientRecords implements IPatientRecords {
         status: item.Status,
         scheduledAt: new Date(item.ScheduledAt),
       }));
+  }
+
+  async updatePatient(
+    patientId: ULID,
+    accountId: ULID,
+    change: PatientRecordChange,
+    edit: { by: ULID; at: Date },
+  ): Promise<boolean> {
+    const names: Record<string, string> = {
+      "#ItemType": "ItemType",
+      "#AccountId": "AccountId",
+      "#UpdatedAt": "UpdatedAt",
+      "#UpdatedBy": "UpdatedBy",
+    };
+    const values: Record<string, unknown> = {
+      ":type": PATIENT_ITEM_TYPE,
+      ":account": accountId,
+      ":at": edit.at.toISOString(),
+      ":by": edit.by,
+    };
+    const sets = ["#UpdatedAt = :at", "#UpdatedBy = :by"];
+    const removes: string[] = [];
+    for (const [field, attribute] of Object.entries(CHANGE_ATTRIBUTES)) {
+      const value = change[field as keyof typeof CHANGE_ATTRIBUTES];
+      if (value === undefined) continue;
+      names[`#${attribute}`] = attribute;
+      // Un campo borrado no se guarda como null: la lectura lo da por vacío.
+      if (value === null) {
+        removes.push(`#${attribute}`);
+      } else {
+        values[`:${attribute}`] = value;
+        sets.push(`#${attribute} = :${attribute}`);
+      }
+    }
+    if (change.allergiesReview) {
+      names["#AllergiesReviewedAt"] = "AllergiesReviewedAt";
+      // La primera revisión se queda: if_not_exists no pisa una fecha. Nunca
+      // se guarda null aquí, así que «existe» siempre es «tiene fecha».
+      if (change.allergiesReview === "stamp") {
+        sets.push(
+          "#AllergiesReviewedAt = if_not_exists(#AllergiesReviewedAt, :at)",
+        );
+      } else {
+        removes.push("#AllergiesReviewedAt");
+      }
+    }
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tableName,
+          Key: { PK: patientPk(patientId), SK: NO_SORT_KEY },
+          UpdateExpression: `SET ${sets.join(", ")}${removes.length ? ` REMOVE ${removes.join(", ")}` : ""}`,
+          // La cuenta se compara al escribir, no sólo al leer: la ficha leída
+          // antes podría no ser la misma de ahora.
+          ConditionExpression: "#ItemType = :type AND #AccountId = :account",
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof ConditionalCheckFailedException) return false;
+      throw error;
+    }
   }
 }

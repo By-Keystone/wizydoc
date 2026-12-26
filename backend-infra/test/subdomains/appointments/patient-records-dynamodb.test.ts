@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GetCommandInput, QueryCommandInput } from "@aws-sdk/lib-dynamodb";
+import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
+import type {
+  GetCommandInput,
+  QueryCommandInput,
+  UpdateCommandInput,
+} from "@aws-sdk/lib-dynamodb";
 import type { PatientSummary } from "../../../src/subdomains/appointments/domain/repository/patient-records.repository";
 import { DynamoDBPatientRecords } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/patient-records";
-import { sequenceClient } from "../../fakes";
+import { capturingClient, sequenceClient } from "../../fakes";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const PATIENT = "01M6MSQWFCK15Q3X04AQEQ0P02";
@@ -179,4 +184,76 @@ test("la ficha se lee por su clave, con la cuenta y los datos de salud, y lo que
   });
   // Otro tipo de ítem en esa clave no es una ficha.
   assert.equal(await records.findPatient(OLDER), undefined);
+});
+
+test("editar la ficha cambia sólo lo que llega, borra lo vacío y escribe sólo si sigue siendo de la cuenta", async () => {
+  const { client, inputs } = capturingClient();
+  const records = new DynamoDBPatientRecords(client, "MainTable");
+
+  const updated = await records.updatePatient(
+    PATIENT,
+    ACCOUNT,
+    {
+      name: "Lucía María",
+      birthDate: null,
+      allergies: [],
+      insurer: "Rimac",
+      allergiesReview: "stamp",
+    },
+    {
+      by: "01M6MSQWFCK15Q3X04AQEQ0SU1",
+      at: new Date("2026-12-20T15:00:00.000Z"),
+    },
+  );
+
+  assert.equal(updated, true);
+  const [update] = inputs as UpdateCommandInput[];
+  assert.deepEqual(update.Key, { PK: `PATIENT#${PATIENT}`, SK: "!" });
+  assert.equal(
+    update.UpdateExpression,
+    "SET #UpdatedAt = :at, #UpdatedBy = :by, #Name = :Name, #Insurer = :Insurer, #Allergies = :Allergies, #AllergiesReviewedAt = if_not_exists(#AllergiesReviewedAt, :at) REMOVE #BirthDate",
+  );
+  assert.equal(
+    update.ConditionExpression,
+    "#ItemType = :type AND #AccountId = :account",
+  );
+  assert.deepEqual(update.ExpressionAttributeValues, {
+    ":type": "PATIENT",
+    ":account": ACCOUNT,
+    ":at": "2026-12-20T15:00:00.000Z",
+    ":by": "01M6MSQWFCK15Q3X04AQEQ0SU1",
+    ":Name": "Lucía María",
+    ":Insurer": "Rimac",
+    ":Allergies": [],
+  });
+});
+
+test("desmarcar la revisión la borra, y una ficha que ya no es de la cuenta no se escribe", async () => {
+  const { client, inputs } = capturingClient();
+  await new DynamoDBPatientRecords(client, "MainTable").updatePatient(
+    PATIENT,
+    ACCOUNT,
+    { allergiesReview: "clear" },
+    { by: "01M6MSQWFCK15Q3X04AQEQ0SU1", at: new Date() },
+  );
+  assert.match(
+    (inputs[0] as UpdateCommandInput).UpdateExpression ?? "",
+    / REMOVE #AllergiesReviewedAt$/,
+  );
+
+  const lost = capturingClient({
+    failure: new ConditionalCheckFailedException({
+      message: "otra cuenta",
+      $metadata: {},
+    }),
+  });
+  assert.equal(
+    await new DynamoDBPatientRecords(lost.client, "MainTable").updatePatient(
+      PATIENT,
+      ACCOUNT,
+      { name: "Ana" },
+      { by: "01M6MSQWFCK15Q3X04AQEQ0SU1", at: new Date() },
+    ),
+    false,
+  );
 });
