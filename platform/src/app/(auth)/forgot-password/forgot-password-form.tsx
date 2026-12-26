@@ -4,6 +4,7 @@ import { AuthCard, TEXT_LINK_CLASS } from "@/components/common/auth-card";
 import { Input } from "@/components/common/form";
 import { Button } from "@/components/ui/button";
 import { useFocusFirstInvalid } from "@/hooks/useFocusFirstInvalid";
+import type { RequestPasswordResetResult } from "@/lib/actions/session/password-reset.action";
 import { authClient } from "@/lib/auth/client";
 import { validateEmail } from "@/lib/auth/form-validation";
 import { ChevronLeft, Loader2, MailCheck } from "lucide-react";
@@ -15,7 +16,29 @@ const TOO_MANY_REQUESTS = 429;
 const GENERIC_ERROR =
   "No pudimos enviar el enlace. Revisa tu conexión y vuelve a intentarlo.";
 
-export function ForgotPasswordForm() {
+interface ForgotPasswordFormProps {
+  /** Con `BACKEND=serverless`, la server action en lugar de Better Auth. */
+  requestPasswordResetAction?: (
+    email: string,
+  ) => Promise<RequestPasswordResetResult>;
+}
+
+const TOO_MANY_REQUESTS_MESSAGE =
+  "Hiciste varios pedidos seguidos. Espera 10 minutos y vuelve a intentarlo.";
+
+async function requestWithBetterAuth(
+  email: string,
+): Promise<RequestPasswordResetResult> {
+  const { error } = await authClient.requestPasswordReset({ email });
+  if (!error) return { kind: "sent" };
+  return error.status === TOO_MANY_REQUESTS
+    ? { kind: "too-many" }
+    : { kind: "failed" };
+}
+
+export function ForgotPasswordForm({
+  requestPasswordResetAction,
+}: ForgotPasswordFormProps = {}) {
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [email, setEmail] = useState("");
@@ -51,14 +74,14 @@ export function ForgotPasswordForm() {
 
     setPending(true);
     try {
-      const { error } = await authClient.requestPasswordReset({ email: typed });
+      const result = await (
+        requestPasswordResetAction ?? requestWithBetterAuth
+      )(typed);
 
-      if (!error) {
+      if (result.kind === "sent") {
         setSent(true);
-      } else if (error.status === TOO_MANY_REQUESTS) {
-        setSubmitError(
-          "Hiciste varios pedidos seguidos. Espera 10 minutos y vuelve a intentarlo.",
-        );
+      } else if (result.kind === "too-many") {
+        setSubmitError(TOO_MANY_REQUESTS_MESSAGE);
       } else {
         setSubmitError(GENERIC_ERROR);
       }

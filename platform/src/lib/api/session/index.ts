@@ -7,6 +7,18 @@ import {
 } from "@/lib/api/backend/tokens";
 
 export const sessionApi = {
+  // Recuperar la contraseña (backend-infra/docs/spec/password-reset): sin
+  // sesión, con la IP del navegador para los límites del backend.
+  requestPasswordReset: (email: string) =>
+    backendFetch("/api/auth/password-reset", {
+      method: "POST",
+      body: { email },
+    }),
+  resetPassword: (token: string, newPassword: string) =>
+    backendFetch("/api/auth/password-reset/confirm", {
+      method: "POST",
+      body: { token, newPassword },
+    }),
   signIn: async (email: string, password: string): Promise<CognitoTokens> => {
     const response = await backendFetch("/api/auth/sign-in", {
       method: "POST",
