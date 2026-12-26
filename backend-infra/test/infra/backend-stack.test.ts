@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -97,7 +97,9 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/manage/has-slots",
     "/api/booking/manage/reschedule",
     "/api/booking/manage/slots",
+    "/api/clinics/{resourceId}/patients/search",
     "/api/organizations",
+    "/api/organizations/{resourceId}/patients/search",
     "/api/users/me/onboarding/complete",
     "/api/users/me/password",
   ]);
@@ -118,6 +120,9 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/manage/has-slots": "HasRescheduleSlotsFunction",
     "/api/booking/manage/reschedule": "RescheduleManagedAppointmentFunction",
     "/api/booking/manage/slots": "GetRescheduleSlotsFunction",
+    "/api/clinics/{resourceId}/patients/search": "SearchClinicPatientsFunction",
+    "/api/organizations/{resourceId}/patients/search":
+      "SearchOrganizationPatientsFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -138,7 +143,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario y las especialidades del médico, la lista de especialidades, el uso del mes de la sede y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario y las especialidades del médico, la lista de especialidades, el uso del mes de la sede, los pacientes y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -168,8 +173,10 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/clinics/{resourceId}/doctors/me/schedule",
       "/api/clinics/{resourceId}/doctors/me/specialties",
       "/api/clinics/{resourceId}/metrics",
+      "/api/clinics/{resourceId}/patients",
       "/api/me",
       "/api/organizations",
+      "/api/organizations/{resourceId}/patients",
       "/api/organizations/{resourceId}/summary",
       "/api/specialties",
       "/api/users/me/memberships",
@@ -195,9 +202,11 @@ const accessByAction = (template: Template, functionName: string) => {
   const entries = statements
     .filter(({ Condition }) => Condition?.["ForAllValues:StringLike"])
     .map(({ Action, Resource, Condition }) => [
-      JSON.stringify(Resource).includes("/index/")
-        ? `${Action} (índice)`
-        : String(Action),
+      JSON.stringify(Resource).includes("/index/GSI2")
+        ? `${Action} (índice GSI2)`
+        : JSON.stringify(Resource).includes("/index/")
+          ? `${Action} (índice)`
+          : String(Action),
       Condition?.["ForAllValues:StringLike"]["dynamodb:LeadingKeys"],
     ]);
   // Dos sentencias con la misma clave se pisarían sin avisar.
@@ -1008,6 +1017,30 @@ test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, s
     policy.includes(":template/BackendTest-appointment-cancelled-doctor"),
   );
   assert.ok(!policy.includes("appointment-rescheduled"));
+});
+
+test("la lista y la búsqueda de pacientes leen el plan, las fichas de la cuenta y las citas de cada paciente, y en la organización sus sedes, sin escribir nada", () => {
+  const template = synthesizeBackend();
+
+  for (const [scope, gsi1] of [
+    ["Clinic", ["ACCOUNT#*"]],
+    ["Organization", ["ACCOUNT#*", "ORG#*"]],
+  ] as const) {
+    for (const action of ["List", "Search"]) {
+      const name = `${action}${scope}PatientsFunction`;
+      const access = accessByAction(template, name);
+      assert.deepEqual(access["dynamodb:Query (índice)"], gsi1, name);
+      assert.deepEqual(access["dynamodb:Query (índice GSI2)"], ["PATIENT#*"]);
+      assert.ok(access["dynamodb:GetItem"]?.includes("ACCOUNT#*"), name);
+      for (const write of [
+        "dynamodb:PutItem",
+        "dynamodb:UpdateItem",
+        "dynamodb:DeleteItem",
+      ]) {
+        assert.equal(access[write], undefined, `${name} ${write}`);
+      }
+    }
+  }
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {

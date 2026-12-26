@@ -35,3 +35,6 @@ export const RESCHEDULE_SLOTS_FAILED =
   "No pudimos cargar los horarios. Intenta de nuevo.";
 export const RESCHEDULE_FAILED =
   "No pudimos reprogramar tu cita. Intenta de nuevo.";
+export const PATIENT_RECORD_NOT_IN_PLAN =
+  "Tu plan no incluye la ficha del paciente.";
+export const PATIENTS_FAILED = "No pudimos cargar los pacientes.";
