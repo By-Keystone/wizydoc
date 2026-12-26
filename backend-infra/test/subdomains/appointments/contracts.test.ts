@@ -30,6 +30,7 @@ import { treatmentSchema } from "../../../src/subdomains/users/domain/value-obje
 import { UserProfileRepository } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user-profile.repository";
 import { fromAccountToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/account.mappers";
 import { fromDomainToDynamo } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user.mappers";
+import { DynamoDBOrganizationClinics } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/organization-clinics";
 import { buildUser, capturingClient, sequenceClient } from "../../fakes";
 
 // `appointments` lee, para el portal, ítems que escriben `organizations`,
@@ -78,6 +79,28 @@ test("appointments lee la sede que escribe organizations", async () => {
     organizationId: clinic.organizationId,
     patientContact: null,
   });
+});
+
+test("appointments lee, en el índice de la organización, las sedes que escribe organizations, sólo las de la cuenta", async () => {
+  const item = fromClinicToDynamo(clinic);
+  const otherAccount = { ...item, AccountId: "01M6MSQWFCK15Q3X04AQEQ0SZ9" };
+  const { client, inputs } = capturingClient({
+    response: { Items: [item, otherAccount] },
+  });
+
+  const ids = await new DynamoDBOrganizationClinics(
+    client,
+    "MainTable",
+  ).findClinicIds(user.accountId, clinic.organizationId);
+
+  const [query] = inputs as QueryCommandInput[];
+  assert.equal(query.IndexName, "GSI1");
+  assert.deepEqual(query.ExpressionAttributeValues, {
+    ":organization": item.GSI1PK,
+    ":clinic": "CLINIC#",
+  });
+  assert.ok(item.GSI1SK.startsWith("CLINIC#"));
+  assert.deepEqual(ids, [clinic.id]);
 });
 
 test("appointments lee, en el índice de la sede, la membership DOCTOR que escribe organizations, con sus especialidades", async () => {

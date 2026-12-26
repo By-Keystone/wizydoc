@@ -16,3 +16,14 @@ export const includesSelfManagement = (plan: AccountPlan): boolean =>
 
 export const includesClinicMetrics = (plan: AccountPlan): boolean =>
   CLINIC_METRICS_PLANS.includes(plan);
+
+// La ficha del paciente, desde Consultorio. Al bajar a Gratis deja de verse,
+// también en solo lectura: se mira en cada pedido (PRODUCT.md, «Planes»).
+const PATIENT_RECORD_PLANS: readonly AccountPlan[] = [
+  "CONSULTORIO",
+  "CLINICA",
+  "RED",
+];
+
+export const includesPatientRecord = (plan: AccountPlan): boolean =>
+  PATIENT_RECORD_PLANS.includes(plan);
