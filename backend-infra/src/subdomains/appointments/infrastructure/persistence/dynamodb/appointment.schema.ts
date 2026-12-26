@@ -85,7 +85,8 @@ export interface PatientDynamoDBSchema {
   DocumentNumber: string;
   Phone: string;
   Email: string;
-  BirthDate: string;
+  /** Falta si la ficha la borró al editarla: la reserva siempre la escribe. */
+  BirthDate?: string;
   CreatedAt: string;
   // Los que agrega la edición de la ficha (docs/spec/patient-records); una
   // ficha recién reservada no los tiene.

@@ -74,6 +74,10 @@ class FakePatientRecords implements IPatientRecords {
     return undefined;
   }
 
+  async updatePatient() {
+    return false;
+  }
+
   async findAppointmentsOf(id: ULID): Promise<PatientAppointment[]> {
     this.reads.push(id);
     return this.appointments

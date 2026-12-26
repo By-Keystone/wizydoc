@@ -11,7 +11,7 @@ export interface PatientSummary {
   phone: string;
   documentType: DocumentType;
   documentNumber: string;
-  birthDate: string;
+  birthDate: string | null;
 }
 
 /** La ficha entera: la de la lista, la cuenta y los datos que se editan. */
@@ -58,4 +58,35 @@ export interface IPatientRecords {
   findPatient(patientId: ULID): Promise<PatientRecord | undefined>;
   /** Todas las citas del paciente, de cualquier organización. */
   findAppointmentsOf(patientId: ULID): Promise<PatientAppointment[]>;
+  /**
+   * Cambia los campos que trae `change`, sólo si la ficha sigue siendo de
+   * `accountId`. `false` si ya no está o es de otra cuenta.
+   */
+  updatePatient(
+    patientId: ULID,
+    accountId: ULID,
+    change: PatientRecordChange,
+    edit: { by: ULID; at: Date },
+  ): Promise<boolean>;
+}
+
+/** Lo que cambia una edición; un campo que no viene no se toca. */
+export interface PatientRecordChange {
+  name?: string;
+  lastName?: string;
+  phone?: string;
+  email?: string;
+  birthDate?: string | null;
+  sex?: string | null;
+  emergencyContact?: string | null;
+  insurer?: string | null;
+  bloodType?: string | null;
+  allergies?: string[];
+  background?: string | null;
+  medications?: string | null;
+  /**
+   * `stamp` sella la revisión de alergias con la fecha de la edición, salvo
+   * que ya tenga una; `clear` la borra.
+   */
+  allergiesReview?: "stamp" | "clear";
 }

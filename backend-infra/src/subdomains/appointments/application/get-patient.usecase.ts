@@ -1,5 +1,4 @@
 import type { ULID } from "ulid";
-import { z } from "zod";
 import type { AppointmentStatus } from "../domain/appointment.entity";
 import { doctorDisplayName } from "../domain/doctor-name";
 import { buildPatientMetrics } from "../domain/patient-metrics";
@@ -9,9 +8,9 @@ import type {
   PatientRecord,
 } from "../domain/repository/patient-records.repository";
 import {
+  findPatientInScope,
   type PatientScopeDependencies,
   type PatientScopeRequest,
-  resolvePatientScope,
 } from "./patient-scope";
 import type { IAccountPlans } from "./ports/account-plans.port";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
@@ -84,26 +83,14 @@ export class GetPatientUseCase {
   async execute(input: GetPatientInput): Promise<GetPatientResult> {
     const plan = await this.plans.findPlan(input.accountId);
     if (!plan || !includesPatientRecord(plan)) return { kind: "not-in-plan" };
-    // Un id que no es un ULID no es de nadie: 404, como el que no existe.
-    const parsedId = z.ulid().safeParse(input.patientId);
-    if (!parsedId.success) return { kind: "not-found" };
-    const patientId = parsedId.data.toUpperCase() as ULID;
-    // La ficha y sus citas se leen a la vez que el alcance, antes de saber si
-    // son de la cuenta: ahorra una ronda de lecturas, y lo que no es de la
-    // cuenta se descarta abajo sin salir en la respuesta ni en los logs.
-    const [scope, patient, appointments] = await Promise.all([
-      resolvePatientScope(this.scopes, input.accountId, input.scope),
-      this.records.findPatient(patientId),
-      this.records.findAppointmentsOf(patientId),
-    ]);
-    if (!scope || !patient || patient.accountId !== input.accountId) {
-      return { kind: "not-found" };
-    }
-    if (
-      !appointments.some(({ clinicId }) => scope.clinicIds.includes(clinicId))
-    ) {
-      return { kind: "not-found" };
-    }
+    const found = await findPatientInScope(
+      { ...this.scopes, records: this.records },
+      input.accountId,
+      input.scope,
+      input.patientId,
+    );
+    if (!found) return { kind: "not-found" };
+    const { scope, patient, appointments } = found;
 
     // Las de todas las sedes de la organización; las de otra, no.
     const inOrganization = appointments

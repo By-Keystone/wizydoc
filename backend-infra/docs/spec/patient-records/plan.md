@@ -119,10 +119,52 @@ de `{resourceId}` (después de él en el camino) y en una lista explícita (`SCO
   historial, también en la de organización) y `USER#*` (los médicos); GSI1 en
   `ORG#*` sólo en la de organización; GSI2 en `PATIENT#*`.
 
+## Editar la ficha (parte 4)
+
+`UpdatePatientUseCase` (`application/update-patient.usecase.ts`), en este
+orden:
+
+1. El plan: 402 si no incluye la ficha, aunque el cuerpo o el id no sirvan.
+2. El cuerpo: 400 con el mensaje del primer campo inválido. Sin cuerpo o con
+   un JSON roto, también 400. Los campos que no son de la ficha, como el
+   documento, se ignoran, como en Railway.
+3. La ficha en el alcance (`findPatientInScope`, la misma lectura de la parte
+   3, ahora en `patient-scope.ts`): 404 si no está.
+4. Los datos de salud: con otro rol que `ADMIN` o `DOCTOR`, 403 sin escribir.
+5. Una sola escritura (`UpdateItem` en `PATIENT#<id>`), con la condición
+   `ItemType = PATIENT AND AccountId = <cuenta>`: si la ficha cambió entre la
+   lectura y la escritura, 404. Responde 204.
+
+- **Lo que se borra** (`null`) no se guarda como null: se quita el atributo, y
+  la lectura lo da por vacío. Por eso `BirthDate` pasa a ser opcional en el
+  esquema y `birthDate` puede ser `null` en la lectura, como en Railway.
+- **`allergiesReviewedAt`:** el caso de uso decide `stamp` o `clear` con la
+  regla de Railway, y el repositorio sella con
+  `if_not_exists(AllergiesReviewedAt, :ahora)`: la primera fecha se queda sin
+  leerla antes.
+- **Largos máximos**, que Railway no tenía: 200 caracteres en los textos
+  cortos, 5000 en antecedentes y medicamentos, y hasta 100 alergias. La ficha
+  es un solo ítem de DynamoDB, que no pasa de 400 KB.
+- `UpdatedAt` y `UpdatedBy` se escriben en cada edición, con el usuario de la
+  sesión.
+- **Como en Railway:** un texto opcional vacío se guarda vacío, no se borra
+  (para borrarlo se manda `null`), y un cuerpo `{}` es válido: sólo sella
+  `UpdatedAt` y `UpdatedBy`.
+
+| Lambdas | Rutas |
+|---|---|
+| `UpdateClinicPatientFunction`, `UpdateOrganizationPatientFunction` | `PATCH api/clinics/{resourceId}/patients/{patientId}`, `PATCH api/organizations/{resourceId}/patients/{patientId}` |
+
+- Policy: `member: true`, sin roles: el rol se mira por campo.
+- Tabla: `GetItem` en `ACCOUNT#*` y `PATIENT#*` (y `CLINIC#*` en la de sede,
+  como toda ruta de sede: la de organización no lee sedes); `UpdateItem` sólo
+  en `PATIENT#*`; GSI1 en `ORG#*` sólo en la de organización; GSI2 en
+  `PATIENT#*`.
+
 ## Partes
 
 1. La spec (#256).
 2. La lista y la búsqueda, en la sede y en la organización.
 3. La ficha: los datos, el historial y las métricas (#260).
-4. Editar la ficha.
+4. Editar la ficha: el repositorio (4a, #261) y la ruta (4b, #262).
 5. Platform: plan y código.
