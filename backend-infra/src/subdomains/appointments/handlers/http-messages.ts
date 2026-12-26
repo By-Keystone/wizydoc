@@ -39,3 +39,7 @@ export const PATIENT_RECORD_NOT_IN_PLAN =
   "Tu plan no incluye la ficha del paciente.";
 export const PATIENTS_FAILED = "No pudimos cargar los pacientes.";
 export const PATIENT_FAILED = "No pudimos cargar la ficha del paciente.";
+export const PATIENT_UPDATE_FAILED =
+  "No pudimos guardar la ficha del paciente.";
+export const HEALTH_DATA_FORBIDDEN =
+  "Solo el personal sanitario puede editar los datos de salud";

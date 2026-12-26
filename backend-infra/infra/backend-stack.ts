@@ -93,6 +93,13 @@ const PATIENT_LIST_ACCESS: TableAccess = {
 const PATIENT_RECORD_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*", "PATIENT#*", "CLINIC#*", "USER#*"],
 };
+// Editar la ficha: el plan y la ficha, que se cambia sólo si sigue siendo de
+// la cuenta. Las citas del paciente, en GSI2. La sede del alcance la lee la
+// policy en la ruta de sede; la de organización no lee sedes.
+const PATIENT_EDIT_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*", "PATIENT#*"],
+  "dynamodb:UpdateItem": ["PATIENT#*"],
+};
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
 const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
@@ -1072,6 +1079,47 @@ export class BackendStack extends Stack {
         ]);
       }
       grantIndexQuery(patientFunction, database.table, PATIENT_INDEX, [
+        "PATIENT#*",
+      ]);
+    }
+
+    // Editar la ficha, en la sede y en la organización: el mismo código.
+    for (const [id, path] of [
+      [
+        "UpdateClinicPatientFunction",
+        "api/clinics/{resourceId}/patients/{patientId}",
+      ],
+      [
+        "UpdateOrganizationPatientFunction",
+        "api/organizations/{resourceId}/patients/{patientId}",
+      ],
+    ] as const) {
+      const isOrganization = path.startsWith("api/organizations/");
+      const updateFunction = this.subdomainFunction(
+        "appointments",
+        id,
+        "update-patient",
+        `Updates a patient's record in ${isOrganization ? "an organization" : "a clinic"}.`,
+        { TABLE_NAME: database.table.tableName },
+      );
+      this.addPrivateRoute(
+        apiGateway,
+        database.table,
+        path,
+        "PATCH",
+        updateFunction,
+        {
+          member: true,
+          resourceType: isOrganization ? "ORGANIZATION" : "CLINIC",
+        },
+        PATIENT_EDIT_ACCESS,
+      );
+      if (isOrganization) {
+        grantIndexQuery(updateFunction, database.table, ORGANIZATION_INDEX, [
+          "ORG#*",
+        ]);
+      }
+      grantIndexQuery(updateFunction, database.table, PATIENT_INDEX, [
         "PATIENT#*",
       ]);
     }
