@@ -50,6 +50,12 @@ export interface Appointment {
    * (docs/spec/appointment-self-management).
    */
   accessSecretHash?: string;
+  /**
+   * El correo que se escribió al reservar, junto con el link: los avisos de
+   * la autogestión van ahí, nunca al de la ficha
+   * (docs/spec/manage-link-contact-email).
+   */
+  contactEmail?: string;
   /** Cuántas veces la reprogramó el paciente: 0 o 1. */
   rescheduleCount: number;
   /** Cuándo y por qué la canceló el paciente desde el link. */
@@ -66,6 +72,7 @@ export interface NewAppointmentInput {
   specialty: string;
   wall: WallTime;
   accessSecretHash?: string;
+  contactEmail?: string;
 }
 
 /**

@@ -582,6 +582,8 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
       .sort(),
     [
       "BackendTest-account-exists",
+      "BackendTest-appointment-cancelled-doctor",
+      "BackendTest-appointment-cancelled-patient",
       "BackendTest-appointment-confirmed",
       "BackendTest-monthly-cap-reached",
       "BackendTest-monthly-cap-warning",
@@ -939,7 +941,7 @@ test("ver la cita del link sólo lee la cita, el plan, la sede y el médico, sin
   });
 });
 
-test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, cancela la cita y libera su horario", () => {
+test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, sin la ficha, cancela la cita, libera su horario y manda sus dos correos", () => {
   const template = synthesizeBackend();
 
   assert.deepEqual(
@@ -949,6 +951,13 @@ test("cancelar desde el link sólo lee la cita, el plan, la sede y el médico, c
       "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
       "dynamodb:UpdateItem": ["APPOINTMENT#*"],
     },
+  );
+  const policy = policyFor(template, "CancelManagedAppointmentFunction");
+  assert.ok(
+    policy.includes(":template/BackendTest-appointment-cancelled-patient"),
+  );
+  assert.ok(
+    policy.includes(":template/BackendTest-appointment-cancelled-doctor"),
   );
 });
 

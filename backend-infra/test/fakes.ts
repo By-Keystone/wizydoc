@@ -1040,6 +1040,12 @@ export class InMemoryOwnerContacts implements IOwnerContacts {
   async findOwner(accountId: string) {
     return this.owners.get(accountId);
   }
+
+  readonly users = new Map<string, OwnerContact>();
+
+  async findUser(userId: string) {
+    return this.users.get(userId);
+  }
 }
 
 export class InMemoryBookingDirectory implements IBookingDirectory {

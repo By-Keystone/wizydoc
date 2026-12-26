@@ -478,6 +478,8 @@ test("al reservar en un plan de pago, el correo trae «Gestionar mi cita» con e
     ).open(token, NOW);
     assert.equal(opened?.id, created.id, plan);
     assert.ok(created.accessSecretHash, plan);
+    // Los avisos del link van al correo que se escribió, como la confirmación.
+    assert.equal(created.contactEmail, "lucia@example.com", plan);
     assert.ok(!token.endsWith(created.accessSecretHash ?? ""), plan);
   }
 
@@ -485,4 +487,18 @@ test("al reservar en un plan de pago, el correo trae «Gestionar mi cita» con e
   await free.call();
   assert.equal(free.emails.sent[0].accessToken, undefined);
   assert.equal(free.appointments.appointments[0].accessSecretHash, undefined);
+  assert.equal(free.appointments.appointments[0].contactEmail, undefined);
+});
+
+test("al reservar en un plan de pago, la cita guarda el correo que se escribió; en Gratis, no", async () => {
+  const paid = reserveFlow({ plan: "CONSULTORIO" });
+  await paid.call(withPatient({ email: "lucia.reserva@example.com" }));
+  assert.equal(
+    paid.appointments.appointments[0].contactEmail,
+    "lucia.reserva@example.com",
+  );
+
+  const free = reserveFlow({ plan: "FREE" });
+  await free.call();
+  assert.equal(free.appointments.appointments[0].contactEmail, undefined);
 });

@@ -58,8 +58,9 @@ const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
 const GET_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
 };
-// Cancelar desde el link: lo que lee «ver» y la transacción que cancela la
-// cita y libera su horario.
+// Cancelar desde el link: lo que lee «ver», con el médico para su aviso, y la
+// transacción que cancela la cita y libera su horario. Sin la ficha: el aviso
+// al paciente va al correo guardado en la cita.
 const CANCEL_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
   "dynamodb:UpdateItem": ["APPOINTMENT#*"],
@@ -567,8 +568,16 @@ export class BackendStack extends Stack {
       "appointments",
       "CancelManagedAppointmentFunction",
       "cancel-managed-appointment",
-      "Cancels an appointment from its self-management link.",
-      { TABLE_NAME: database.table.tableName },
+      "Cancels an appointment from its self-management link and emails the patient and the doctor.",
+      {
+        TABLE_NAME: database.table.tableName,
+        EMAIL_FROM: props.emailFrom,
+        APPOINTMENT_CANCELLED_PATIENT_TEMPLATE:
+          emailTemplates.appointmentCancelledPatient.name,
+        APPOINTMENT_CANCELLED_DOCTOR_TEMPLATE:
+          emailTemplates.appointmentCancelledDoctor.name,
+        FRONTEND_URL: props.frontendUrl,
+      },
     );
     apiGateway.api.root
       .resourceForPath("api/booking/manage/cancel")
@@ -580,6 +589,14 @@ export class BackendStack extends Stack {
       cancelManagedAppointmentFunction,
       database.table,
       CANCEL_MANAGED_APPOINTMENT_ACCESS,
+    );
+    // Sin las plantillas creadas, el primer aviso fallaría.
+    cancelManagedAppointmentFunction.node.addDependency(emailTemplates);
+    cancelManagedAppointmentFunction.addToRolePolicy(
+      sendEmailWithTemplates([
+        emailTemplates.appointmentCancelledPatient,
+        emailTemplates.appointmentCancelledDoctor,
+      ]),
     );
 
     apiGateway.api.root

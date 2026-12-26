@@ -24,8 +24,8 @@ export interface BookAppointmentInput {
   patient: PatientData;
   /** El tope del plan de la cuenta; `null` si no tiene. */
   monthlyCap: number | null;
-  /** El hash del secreto del link, si el plan incluye la autogestión. */
-  accessSecretHash?: string;
+  /** El link, si el plan incluye la autogestión: su hash y a qué correo va. */
+  access?: { secretHash: string; contactEmail: string };
 }
 
 export type BookAppointmentResult =
@@ -88,8 +88,9 @@ export class BookAppointmentUseCase {
         patientId,
         specialty: input.specialty,
         wall: input.wall,
-        ...(input.accessSecretHash && {
-          accessSecretHash: input.accessSecretHash,
+        ...(input.access && {
+          accessSecretHash: input.access.secretHash,
+          contactEmail: input.access.contactEmail,
         }),
       },
       now,

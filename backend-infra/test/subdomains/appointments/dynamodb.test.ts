@@ -774,3 +774,15 @@ test("si la cita cambió, cancelar no la toca y dice que cambió; otro error sub
     /DynamoDB caído/,
   );
 });
+
+test("la cita guarda el correo de la reserva sólo si tiene link, y lo lee de vuelta", async () => {
+  const withLink = {
+    ...appointment,
+    accessSecretHash: "a".repeat(64),
+    contactEmail: "lucia@example.com",
+  };
+  const item = fromAppointmentToDynamo(withLink);
+  assert.equal(item.ContactEmail, "lucia@example.com");
+  assert.equal(fromDynamoToAppointment(item).contactEmail, "lucia@example.com");
+  assert.equal("ContactEmail" in fromAppointmentToDynamo(appointment), false);
+});

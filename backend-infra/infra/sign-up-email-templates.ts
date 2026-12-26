@@ -25,6 +25,10 @@ export class SignUpEmailTemplates extends Construct {
   readonly monthlyCapReached: SignUpEmailTemplate;
   // El enlace para crear una contraseña nueva (docs/spec/password-reset).
   readonly passwordReset: SignUpEmailTemplate;
+  // Los avisos de una cita cancelada desde el link
+  // (docs/spec/appointment-self-management).
+  readonly appointmentCancelledPatient: SignUpEmailTemplate;
+  readonly appointmentCancelledDoctor: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -52,6 +56,14 @@ export class SignUpEmailTemplates extends Construct {
     this.passwordReset = this.template(
       "password-reset",
       "Crea tu contraseña nueva de WizyDoc",
+    );
+    this.appointmentCancelledPatient = this.template(
+      "appointment-cancelled-patient",
+      "Tu cita ha sido cancelada",
+    );
+    this.appointmentCancelledDoctor = this.template(
+      "appointment-cancelled-doctor",
+      "Tu paciente ha cancelado su cita en {{clinicName}}",
     );
   }
 
