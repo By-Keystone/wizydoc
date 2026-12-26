@@ -786,3 +786,103 @@ test("la cita guarda el correo de la reserva sólo si tiene link, y lo lee de vu
   assert.equal(fromDynamoToAppointment(item).contactEmail, "lucia@example.com");
   assert.equal("ContactEmail" in fromAppointmentToDynamo(appointment), false);
 });
+
+test("reprogramar mueve la cita sólo si sigue activa, a la misma hora y sin reprogramar, libera su horario y toma el nuevo, en una transacción", async () => {
+  const { client, inputs } = capturingClient();
+  const wall = { date: "2026-12-16", time: "10:30" };
+
+  const result = await new AppointmentRepository(
+    client,
+    "MainTable",
+  ).reschedule({
+    appointment,
+    wall,
+  });
+
+  assert.equal(result, "rescheduled");
+  const [transaction] = inputs as TransactWriteCommandInput[];
+  const [update, release, take] = transaction.TransactItems ?? [];
+  assert.deepEqual(update.Update?.Key, {
+    PK: `APPOINTMENT#${appointment.id}`,
+    SK: "!",
+  });
+  const condition = update.Update?.ConditionExpression ?? "";
+  assert.match(condition, /ItemType = :itemType/);
+  assert.match(condition, /#Status IN \(:pending, :confirmed\)/);
+  assert.match(
+    condition,
+    /ClinicId = :clinicId AND DoctorUserId = :doctorUserId AND WallDate = :date AND WallTime = :time/,
+  );
+  assert.match(condition, /RescheduleCount < :max/);
+  const values = update.Update?.ExpressionAttributeValues ?? {};
+  assert.deepEqual(
+    {
+      newDate: values[":newDate"],
+      newTime: values[":newTime"],
+      scheduledAt: values[":scheduledAt"],
+      gsiSk: values[":gsiSk"],
+      date: values[":date"],
+      time: values[":time"],
+      max: values[":max"],
+    },
+    {
+      newDate: "2026-12-16",
+      newTime: "10:30",
+      scheduledAt: "2026-12-16T15:30:00.000Z",
+      gsiSk: `APPOINTMENT#2026-12-16T15:30:00.000Z#${appointment.id}`,
+      date: "2026-12-15",
+      time: "09:00",
+      max: 1,
+    },
+  );
+  assert.match(
+    update.Update?.UpdateExpression ?? "",
+    /GSI1SK = :gsiSk, GSI2SK = :gsiSk/,
+  );
+  assert.deepEqual(release.Delete?.Key, {
+    PK: `SLOT#${CLINIC}#${DOCTOR}#2026-12-15T09:00`,
+    SK: "!",
+  });
+  assert.match(
+    release.Delete?.ConditionExpression ?? "",
+    /AppointmentId = :appointmentId/,
+  );
+  assert.equal(take.Put?.Item?.PK, `SLOT#${CLINIC}#${DOCTOR}#2026-12-16T10:30`);
+  assert.equal(take.Put?.Item?.AppointmentId, appointment.id);
+  assert.equal(take.Put?.ConditionExpression, "attribute_not_exists(PK)");
+});
+
+test("si el horario nuevo ya está tomado, reprogramar lo dice; si la cita cambió, también; otro error sube", async () => {
+  const outcomeOf = async (failure: Error) =>
+    new AppointmentRepository(
+      capturingClient({ failure }).client,
+      "MainTable",
+    ).reschedule({ appointment, wall: { date: "2026-12-16", time: "10:30" } });
+
+  assert.equal(
+    await outcomeOf(canceled(["None", "None", "ConditionalCheckFailed"])),
+    "slot-taken",
+  );
+  assert.equal(
+    await outcomeOf(canceled(["None", "None", "TransactionConflict"])),
+    "slot-taken",
+  );
+  assert.equal(
+    await outcomeOf(canceled(["ConditionalCheckFailed", "None", "None"])),
+    "changed",
+  );
+  // Cancelada en otra pestaña y el horario tomado: primero que cambió.
+  assert.equal(
+    await outcomeOf(
+      canceled(["ConditionalCheckFailed", "None", "ConditionalCheckFailed"]),
+    ),
+    "changed",
+  );
+  assert.equal(
+    await outcomeOf(canceled(["TransactionConflict", "None", "None"])),
+    "changed",
+  );
+  await assert.rejects(
+    outcomeOf(canceled(["ThrottlingError", "None", "None"])),
+  );
+});

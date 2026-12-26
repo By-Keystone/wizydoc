@@ -63,6 +63,14 @@ const GET_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
 const RESCHEDULE_SLOTS_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
 };
+// Reprogramar desde el link: lo que leen los horarios y la transacción que
+// mueve la cita, libera su horario y toma el nuevo.
+const RESCHEDULE_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+  "dynamodb:UpdateItem": ["APPOINTMENT#*"],
+  "dynamodb:DeleteItem": ["SLOT#*"],
+  "dynamodb:PutItem": ["SLOT#*"],
+};
 // Cancelar desde el link: lo que lee «ver», con el médico para su aviso, y la
 // transacción que cancela la cita y libera su horario. Sin la ficha: el aviso
 // al paciente va al correo guardado en la cita.
@@ -600,6 +608,31 @@ export class BackendStack extends Stack {
         "CLINIC#*",
       ]);
     }
+
+    const rescheduleManagedAppointmentFunction = this.subdomainFunction(
+      "appointments",
+      "RescheduleManagedAppointmentFunction",
+      "reschedule-managed-appointment",
+      "Reschedules an appointment from its self-management link.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    apiGateway.api.root
+      .resourceForPath("api/booking/manage/reschedule")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(rescheduleManagedAppointmentFunction),
+      );
+    grantTableAccess(
+      rescheduleManagedAppointmentFunction,
+      database.table,
+      RESCHEDULE_MANAGED_APPOINTMENT_ACCESS,
+    );
+    grantIndexQuery(
+      rescheduleManagedAppointmentFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+      ["CLINIC#*"],
+    );
 
     const cancelManagedAppointmentFunction = this.subdomainFunction(
       "appointments",
