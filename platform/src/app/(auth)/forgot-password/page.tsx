@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { requestPasswordResetAction } from "@/lib/actions/session/password-reset.action";
+import { isServerlessBackend } from "@/lib/backend";
 import { ForgotPasswordForm } from "./forgot-password-form";
 
 export const metadata: Metadata = {
@@ -7,5 +9,11 @@ export const metadata: Metadata = {
 };
 
 export default function ForgotPasswordPage() {
-  return <ForgotPasswordForm />;
+  return (
+    <ForgotPasswordForm
+      requestPasswordResetAction={
+        isServerlessBackend() ? requestPasswordResetAction : undefined
+      }
+    />
+  );
 }

@@ -14,6 +14,11 @@ const tokensIssuedByEmail = new Map();
 const emailByIdToken = new Map();
 const emailByRefreshToken = new Map();
 const passwordByEmail = new Map();
+const resetTokenByEmail = new Map();
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+// `<ULID>.<43 caracteres base64url>`, como backend-infra.
+const newResetToken = () =>
+  `01${Array.from(randomBytes(24), (byte) => CROCKFORD[byte % 32]).join("")}.${randomBytes(32).toString("base64url")}`;
 const personalDataByEmail = new Map();
 // «Tus datos» con este nombre responde 500, para probar el error del paso.
 const FAILING_GIVEN_NAME = "Falla";
@@ -223,6 +228,62 @@ const server = createServer(async (request, response) => {
 
   if (request.headers["x-api-key"] !== apiKey) {
     return sendJson(response, 403, { message: "Forbidden" });
+  }
+
+  // Recuperar la contraseña (docs/features/recuperar-contrasena-serverless):
+  // el token tiene la forma de backend-infra, y las pruebas lo leen de
+  // `/__requests`. Sólo sirve el último y una sola vez. Con `limite` al
+  // principio del correo, 429, como en el registro.
+  if (
+    request.method === "POST" &&
+    url.pathname === "/api/auth/password-reset"
+  ) {
+    const { email = "" } = await readBody(request);
+    const hasAccount = passwordByEmail.has(email);
+    const token = hasAccount ? newResetToken() : undefined;
+    if (token) resetTokenByEmail.set(email, token);
+    requests.push({
+      path: url.pathname,
+      email,
+      token,
+      realIp: request.headers["x-real-ip"],
+    });
+    const forcedStatus = forcedStatusFor(email);
+    if (forcedStatus) return rejectForced(response, forcedStatus);
+    response.writeHead(202);
+    return response.end();
+  }
+
+  if (
+    request.method === "POST" &&
+    url.pathname === "/api/auth/password-reset/confirm"
+  ) {
+    const { token = "", newPassword = "" } = await readBody(request);
+    const email = [...resetTokenByEmail].find(
+      ([, pending]) => pending === token,
+    )?.[0];
+    requests.push({ path: url.pathname, email: email ?? "" });
+    if (typeof newPassword !== "string" || newPassword.length < 8) {
+      return sendJson(response, 400, {
+        message: "La contraseña debe tener al menos 8 caracteres",
+      });
+    }
+    if (!email) {
+      return sendJson(response, 400, {
+        message: "Este enlace ya no sirve.",
+        code: "INVALID_TOKEN",
+      });
+    }
+    resetTokenByEmail.delete(email);
+    passwordByEmail.set(email, newPassword);
+    // Como backend-infra: se cierran todas las sesiones.
+    for (const tokens of [emailByIdToken, emailByRefreshToken]) {
+      for (const [sessionToken, owner] of tokens) {
+        if (owner === email) tokens.delete(sessionToken);
+      }
+    }
+    response.writeHead(204);
+    return response.end();
   }
 
   if (request.method === "POST" && url.pathname === "/api/auth/sign-up/code") {

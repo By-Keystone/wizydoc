@@ -26,8 +26,9 @@
 
 ## Decisiones
 
-**D-1. Dos server actions en `src/lib/actions/session/`:**
-`request-password-reset.action.ts` y `reset-password.action.ts`.
+**D-1. Dos server actions en `src/lib/actions/session/password-reset.action.ts`:**
+`requestPasswordResetAction` y `resetPasswordAction`, en un solo archivo porque
+comparten la validación y los códigos.
 - Llaman a backend-infra con `sessionApi` (`POST /api/auth/password-reset` y
   `.../confirm`), sin sesión. La IP del navegador llega en `x-real-ip`, como en
   el registro.
@@ -80,5 +81,6 @@ Con `BACKEND=serverless`:
   después se entra con la nueva y no con la anterior.
 - [e2e] Un enlace usado o inventado muestra la pantalla de enlace vencido.
 - El cuarto pedido en 10 minutos muestra «Hiciste varios pedidos seguidos…».
-- El token no queda en la barra de direcciones después de leerlo, como hoy.
+- Un token sin la forma de ninguno de los dos muestra la pantalla de enlace
+  vencido sin llamar al backend.
 - Sin `serverless`, las dos pantallas siguen con Better Auth.

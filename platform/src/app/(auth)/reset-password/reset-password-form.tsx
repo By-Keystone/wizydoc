@@ -4,6 +4,7 @@ import { AuthCard, TEXT_LINK_CLASS } from "@/components/common/auth-card";
 import { PasswordInput } from "@/components/common/form";
 import { Button } from "@/components/ui/button";
 import { useFocusFirstInvalid } from "@/hooks/useFocusFirstInvalid";
+import type { ResetPasswordResult } from "@/lib/actions/session/password-reset.action";
 import { authClient } from "@/lib/auth/client";
 import {
   MAX_PASSWORD_LENGTH,
@@ -18,8 +19,11 @@ const TOO_MANY_REQUESTS = 429;
 const RESET_PATH = "/reset-password";
 
 // No se acopla al largo exacto de Better Auth (24): solo descarta lo que
-// claramente no es un token antes de pedirle nada al api.
-const TOKEN_SHAPE = /^[A-Za-z0-9]{16,128}$/;
+// claramente no es un token antes de pedirle nada al api. La segunda forma es
+// la de backend-infra, `<ULID>.<secreto>` (D-3 de
+// docs/features/recuperar-contrasena-serverless/plan.md).
+const TOKEN_SHAPE =
+  /^(?:[A-Za-z0-9]{16,128}|[0-9A-HJKMNP-TV-Z]{26}\.[A-Za-z0-9_-]{43})$/;
 
 const GENERIC_ERROR = "No pudimos guardar tu contraseña. Vuelve a intentarlo.";
 const TOO_SHORT_ERROR = "Tu contraseña nueva debe tener al menos 8 caracteres.";
@@ -32,7 +36,35 @@ function readTokenFromHash(): string | null {
   return token && TOKEN_SHAPE.test(token) ? token : null;
 }
 
-export function ResetPasswordForm() {
+interface ResetPasswordFormProps {
+  /** Con `BACKEND=serverless`, la server action en lugar de Better Auth. */
+  resetPasswordAction?: (
+    token: string,
+    newPassword: string,
+  ) => Promise<ResetPasswordResult>;
+}
+
+async function resetWithBetterAuth(
+  token: string,
+  newPassword: string,
+): Promise<ResetPasswordResult> {
+  const { error } = await authClient.resetPassword({ newPassword, token });
+  if (!error) return { kind: "changed" };
+  if (error.code === "INVALID_TOKEN") return { kind: "invalid-token" };
+  if (error.code === "PASSWORD_TOO_SHORT") {
+    return { kind: "invalid-password", message: TOO_SHORT_ERROR };
+  }
+  if (error.code === "PASSWORD_TOO_LONG") {
+    return { kind: "invalid-password", message: TOO_LONG_ERROR };
+  }
+  return error.status === TOO_MANY_REQUESTS
+    ? { kind: "too-many" }
+    : { kind: "failed" };
+}
+
+export function ResetPasswordForm({
+  resetPasswordAction,
+}: ResetPasswordFormProps = {}) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const invalidTitleRef = useRef<HTMLHeadingElement>(null);
@@ -80,29 +112,27 @@ export function ResetPasswordForm() {
 
     setPending(true);
     try {
-      const { error } = await authClient.resetPassword({
+      const result = await (resetPasswordAction ?? resetWithBetterAuth)(
+        tokenRef.current,
         newPassword,
-        token: tokenRef.current,
-      });
+      );
 
-      if (!error) {
+      if (result.kind === "changed") {
         router.replace("/login?reset=ok");
         // El botón sigue deshabilitado hasta que la navegación desmonte el formulario.
         return;
       }
 
-      if (error.code === "INVALID_TOKEN") {
+      if (result.kind === "invalid-token") {
         showInvalid();
-      } else if (error.code === "PASSWORD_TOO_SHORT") {
-        setFieldErrors({ newPassword: TOO_SHORT_ERROR });
-      } else if (error.code === "PASSWORD_TOO_LONG") {
-        setFieldErrors({ newPassword: TOO_LONG_ERROR });
-      } else if (error.status === TOO_MANY_REQUESTS) {
+      } else if (result.kind === "invalid-password") {
+        setFieldErrors({ newPassword: result.message });
+      } else if (result.kind === "too-many") {
         setSubmitError(
           "Hiciste varios intentos seguidos. Espera un minuto y vuelve a intentarlo.",
         );
       } else {
-        setSubmitError(GENERIC_ERROR);
+        setSubmitError(result.message ?? GENERIC_ERROR);
       }
     } catch {
       setSubmitError(GENERIC_ERROR);
