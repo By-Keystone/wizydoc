@@ -919,6 +919,10 @@ export class InMemoryAppointments implements IAppointments {
     return `${accountId}#${type}#${number}`;
   }
 
+  async findById(appointmentId: string) {
+    return this.appointments.find(({ id }) => id === appointmentId);
+  }
+
   async findPatientId(
     accountId: string,
     document: PatientDocument,

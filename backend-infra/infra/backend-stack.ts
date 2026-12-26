@@ -52,6 +52,11 @@ type TableAccess = Partial<
 const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["CLINIC#*", "USER#*"],
 };
+// Ver la cita del link de autogestión (docs/spec/appointment-self-management):
+// la cita, el plan de su cuenta, la sede y el médico.
+const GET_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+};
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
 const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
@@ -529,6 +534,26 @@ export class BackendStack extends Stack {
         FRONTEND_URL: props.frontendUrl,
       },
     );
+    // El link de autogestión: el token va en el cuerpo, no en la ruta.
+    const getManagedAppointmentFunction = this.subdomainFunction(
+      "appointments",
+      "GetManagedAppointmentFunction",
+      "get-managed-appointment",
+      "Returns the appointment of a self-management link.",
+      { TABLE_NAME: database.table.tableName },
+    );
+    apiGateway.api.root
+      .resourceForPath("api/booking/manage")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(getManagedAppointmentFunction),
+      );
+    grantTableAccess(
+      getManagedAppointmentFunction,
+      database.table,
+      GET_MANAGED_APPOINTMENT_ACCESS,
+    );
+
     apiGateway.api.root
       .resourceForPath("api/booking/appointments")
       .addMethod(

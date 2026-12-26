@@ -18,7 +18,10 @@ import {
 import type { Booking } from "../../../src/subdomains/appointments/domain/repository/appointment.repository";
 import { DynamoDBBookingDirectory } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/booking-directory";
 import { DynamoDBClinicDay } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/clinic-day";
-import { fromAppointmentToDynamo } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.mappers";
+import {
+  fromAppointmentToDynamo,
+  fromDynamoToAppointment,
+} from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.mappers";
 import { visitorIdSchema } from "../../../src/subdomains/appointments/domain/visitor-id";
 import { DynamoDBMissedBookings } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/missed-bookings";
 import { AppointmentRepository } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.repository";
@@ -623,4 +626,41 @@ test("los miembros de la sede se cuentan en el índice, sólo los ítems de memb
     ":clinic": `CLINIC#${CLINIC}`,
     ":prefix": "MEMBER#",
   });
+});
+
+test("la cita del link se lee por su id, con lectura consistente, y sólo si el ítem es una cita", async () => {
+  const item = fromAppointmentToDynamo(appointment);
+  const { client, inputs } = capturingClient({ response: { Item: item } });
+  const repository = new AppointmentRepository(client, "MainTable");
+
+  const found = await repository.findById(appointment.id);
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: `APPOINTMENT#${appointment.id}`, SK: "!" });
+  assert.equal(get.ConsistentRead, true);
+  assert.deepEqual(found, appointment);
+
+  const other = capturingClient({
+    response: { Item: { ...item, ItemType: "PATIENT" } },
+  });
+  assert.equal(
+    await new AppointmentRepository(other.client, "MainTable").findById(
+      appointment.id,
+    ),
+    undefined,
+  );
+});
+
+test("la cita guarda el hash del link sólo si lo tiene, y una cita de antes sin RescheduleCount vale 0", async () => {
+  const withHash = { ...appointment, accessSecretHash: "a".repeat(64) };
+  const { items } = await transactionOf(booking({ appointment: withHash }));
+  const put = items.at(-1)?.Put?.Item ?? {};
+  assert.equal(put.AccessSecretHash, "a".repeat(64));
+  assert.equal(put.RescheduleCount, 0);
+
+  const plain = fromAppointmentToDynamo(appointment);
+  assert.equal("AccessSecretHash" in plain, false);
+
+  const { RescheduleCount: _count, ...older } = plain;
+  assert.equal(fromDynamoToAppointment(older).rescheduleCount, 0);
 });

@@ -31,9 +31,23 @@ export class SesAppointmentEmails implements IAppointmentEmails {
 
   async sendConfirmation({
     to,
+    accessToken,
     ...placeholders
   }: AppointmentConfirmation): Promise<void> {
-    await this.send(to, this.settings.confirmationTemplate, placeholders);
+    await this.send(to, this.settings.confirmationTemplate, {
+      ...placeholders,
+      // Las plantillas de SES omiten un `{{#if}}` con valor vacío: en Gratis
+      // el correo sale sin el botón.
+      manageUrl: accessToken ? this.manageUrlOf(accessToken) : "",
+    });
+  }
+
+  /** La página de la cita en platform; el token va en la ruta, como hoy. */
+  manageUrlOf(accessToken: string): string {
+    return new URL(
+      `/appointment/manage/${encodeURIComponent(accessToken)}`,
+      this.settings.frontendUrl,
+    ).href;
   }
 
   async sendMonthlyCapNotice({

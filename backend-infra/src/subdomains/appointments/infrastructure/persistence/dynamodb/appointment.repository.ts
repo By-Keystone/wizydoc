@@ -10,9 +10,16 @@ import {
 } from "@aws-sdk/lib-dynamodb";
 import type { ULID } from "ulid";
 import type { WallTime } from "../../../../../clinic-time";
-import { clinicPk } from "../../../../../dynamodb/keys";
+import {
+  appointmentPk,
+  clinicPk,
+  NO_SORT_KEY,
+} from "../../../../../dynamodb/keys";
 import { queryAllPages } from "../../../../../dynamodb/query-all-pages";
-import { BLOCKING_STATUSES } from "../../../domain/appointment.entity";
+import {
+  type Appointment,
+  BLOCKING_STATUSES,
+} from "../../../domain/appointment.entity";
 import type { CapNoticeKind, MonthUsage } from "../../../domain/cap-notice";
 import type {
   Booking,
@@ -23,6 +30,7 @@ import type { PatientDocument } from "../../../domain/patient.entity";
 import {
   accountBookingsKey,
   fromAppointmentToDynamo,
+  fromDynamoToAppointment,
   fromPatientDocumentToDynamo,
   fromPatientToDynamo,
   fromTakenSlotToDynamo,
@@ -65,6 +73,20 @@ export class AppointmentRepository implements IAppointments {
     private readonly client: DynamoDBDocumentClient,
     private readonly tableName: string,
   ) {}
+
+  async findById(appointmentId: ULID): Promise<Appointment | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.tableName,
+        Key: { PK: appointmentPk(appointmentId), SK: NO_SORT_KEY },
+        ConsistentRead: true,
+      }),
+    );
+    const item = Item as AppointmentDynamoDBSchema | undefined;
+    return item?.ItemType === APPOINTMENT_ITEM_TYPE
+      ? fromDynamoToAppointment(item)
+      : undefined;
+  }
 
   async findPatientId(
     accountId: ULID,

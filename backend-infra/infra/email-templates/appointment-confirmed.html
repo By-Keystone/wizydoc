@@ -13,6 +13,8 @@
                 <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Especialidad:</strong> {{specialty}}</p>
                 <p style="margin:0 0 8px;font-size:16px;line-height:24px;"><strong>Fecha y hora:</strong> {{scheduledAt}}</p>
                 <p style="margin:0 0 24px;font-size:16px;line-height:24px;"><strong>Lugar:</strong> {{clinicName}}, {{clinicAddress}}</p>
+                {{#if manageUrl}}<p style="margin:0 0 16px;"><a href="{{manageUrl}}" style="display:inline-block;padding:12px 24px;background-color:#0E8C82;color:#ffffff;font-size:16px;text-decoration:none;border-radius:4px;">Gestionar mi cita</a></p>
+                <p style="margin:0 0 24px;font-size:14px;line-height:20px;color:#555555;">Puedes cancelar o reprogramar hasta 12 horas antes de tu cita, y reprogramar una sola vez. No compartas este enlace: da acceso a tu cita.</p>{{/if}}
                 <p style="margin:0;font-size:14px;line-height:20px;color:#555555;">Si no reservaste esta cita, ignora este correo.</p>
               </td>
             </tr>

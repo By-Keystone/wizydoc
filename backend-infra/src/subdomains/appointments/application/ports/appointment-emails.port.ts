@@ -11,6 +11,11 @@ export interface AppointmentConfirmation {
   clinicAddress: string;
   /** Ya en hora de Lima, para leer. */
   scheduledAt: string;
+  /**
+   * El token del link de autogestión; sólo en planes de pago. Sin él, el
+   * correo sale sin «Gestionar mi cita».
+   */
+  accessToken?: string;
 }
 
 /**

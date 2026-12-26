@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver la cita del link, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -92,6 +92,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/auth/token/refresh",
     "/api/booking/appointments",
     "/api/booking/clinics/{clinicId}/missed-bookings",
+    "/api/booking/manage",
     "/api/organizations",
     "/api/users/me/onboarding/complete",
     "/api/users/me/password",
@@ -108,6 +109,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/appointments": "ReserveAppointmentFunction",
     "/api/booking/clinics/{clinicId}/missed-bookings":
       "RecordMissedBookingFunction",
+    "/api/booking/manage": "GetManagedAppointmentFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -767,6 +769,7 @@ test("el stack tiene un solo user pool, con el cliente de platform, y la confirm
 
 const PUBLIC_ROUTES = [
   "POST /api/booking/appointments",
+  "POST /api/booking/manage",
   "POST /api/booking/clinics/{clinicId}/missed-bookings",
   "GET /api/booking/clinics/{clinicId}/status",
   "GET /api/booking/clinics/{clinicId}",
@@ -901,7 +904,7 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
     ),
   );
 
-  assert.equal(methods.length, 5);
+  assert.equal(methods.length, 6);
   for (const { Properties } of methods) {
     assert.equal(Properties.AuthorizationType, "NONE");
     assert.equal(Properties.ApiKeyRequired, true);
@@ -923,6 +926,14 @@ test("las rutas del portal de reservas son públicas, con clave de API, y sólo 
       undefined,
     );
   }
+});
+
+test("ver la cita del link sólo lee la cita, el plan, la sede y el médico, sin la ficha ni escrituras", () => {
+  const template = synthesizeBackend();
+
+  assert.deepEqual(accessByAction(template, "GetManagedAppointmentFunction"), {
+    "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+  });
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {
