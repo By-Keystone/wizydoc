@@ -31,6 +31,8 @@ export class SignUpEmailTemplates extends Construct {
   readonly appointmentCancelledDoctor: SignUpEmailTemplate;
   readonly appointmentRescheduledPatient: SignUpEmailTemplate;
   readonly appointmentRescheduledDoctor: SignUpEmailTemplate;
+  // La invitación a una sede u organización (docs/spec/user-invitations).
+  readonly userInvitation: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -74,6 +76,11 @@ export class SignUpEmailTemplates extends Construct {
     this.appointmentRescheduledDoctor = this.template(
       "appointment-rescheduled-doctor",
       "Tu paciente ha reprogramado la cita en {{clinicName}}",
+    );
+    // El mismo asunto que Railway.
+    this.userInvitation = this.template(
+      "user-invitation",
+      "WizyDoc - Invitación",
     );
   }
 
