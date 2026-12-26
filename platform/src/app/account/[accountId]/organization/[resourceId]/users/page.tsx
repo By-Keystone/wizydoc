@@ -3,9 +3,14 @@ import { Users } from "lucide-react";
 import { OrganizationUsersTable } from "@/components/organization/organization-users-table";
 import { OrganizationUsersTopHeader } from "@/components/organization/users-top-header";
 import { userMembershipsApi } from "@/lib/api/memberships";
+import { serverlessMembershipsApi } from "@/lib/api/memberships/serverless";
+import { serverlessOrganizationsApi } from "@/lib/api/organizations/serverless";
+import { segmentId } from "@/lib/auth/load-workspace";
+import { isServerlessBackend } from "@/lib/backend";
 import { clinicApi } from "@/lib/api/clinic";
 import { organizationsApi } from "@/lib/api/organizations";
 import { specialtyApi } from "@/lib/api/specialty";
+import type { Specialty } from "@/lib/api/specialty/types";
 import { getMe } from "@/lib/auth/me";
 
 export const metadata: Metadata = { title: "Usuarios" };
@@ -16,16 +21,16 @@ interface Props {
 
 export default async function OrganizationUsersPage({ params }: Props) {
   const { resourceId } = await params;
+  const serverless = isServerlessBackend();
 
-  const [users, me, membership, clinics, specialties] = await Promise.all([
-    organizationsApi.getOrganizationUsers(resourceId),
-    getMe(),
-    userMembershipsApi.getMembershipForResource(resourceId),
-    clinicApi.getOrganizationClinics(resourceId),
-    specialtyApi.getOrganizationSpecialties(resourceId),
-  ]);
+  const { users, me, membership, clinics, specialties } = serverless
+    ? await loadServerless(resourceId)
+    : await loadFromApi(resourceId);
 
-  const isOnlyCurrentUser = users.length === 1 && users[0].email === me?.email;
+  // Sin el botón de invitar (D-6 de docs/features/usuarios-serverless), el
+  // aviso empujaría a algo que no existe.
+  const isOnlyCurrentUser =
+    !serverless && users.length === 1 && users[0].email === me?.email;
 
   return (
     <div>
@@ -35,6 +40,7 @@ export default async function OrganizationUsersPage({ params }: Props) {
         clinics={clinics.map(({ id, name }) => ({ id, name }))}
         specialties={specialties}
         currentUserEmail={me?.email}
+        canInvite={!serverless}
       />
       <OrganizationUsersTable
         users={users}
@@ -59,4 +65,38 @@ export default async function OrganizationUsersPage({ params }: Props) {
       )}
     </div>
   );
+}
+
+async function loadFromApi(resourceId: string) {
+  const [users, me, membership, clinics, specialties] = await Promise.all([
+    organizationsApi.getOrganizationUsers(resourceId),
+    getMe(),
+    userMembershipsApi.getMembershipForResource(resourceId),
+    clinicApi.getOrganizationClinics(resourceId),
+    specialtyApi.getOrganizationSpecialties(resourceId),
+  ]);
+  return { users, me, membership, clinics, specialties };
+}
+
+// Con `serverless`, sin invitar todavía: el formulario no necesita las sedes
+// ni las especialidades (D-6 de docs/features/usuarios-serverless/plan.md).
+async function loadServerless(resourceId: string) {
+  // El segmento llega sin decodificar; el cliente lo vuelve a codificar.
+  const id = segmentId(resourceId);
+  const [users, me, membership] = await Promise.all([
+    serverlessOrganizationsApi.users(id),
+    getMe(),
+    loadServerlessMembership(id),
+  ]);
+  const clinics: { id: string; name: string }[] = [];
+  const specialties: Specialty[] = [];
+  return { users, me, membership, clinics, specialties };
+}
+
+// La misma lectura que el guard del layout, compartida en el render: si dejó
+// pasar, existe.
+async function loadServerlessMembership(organizationId: string) {
+  const found = await serverlessMembershipsApi.forResource(organizationId);
+  if (!found) throw new Error("Sin membership en la organización");
+  return found.membership;
 }

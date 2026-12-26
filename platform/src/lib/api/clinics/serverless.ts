@@ -6,6 +6,7 @@ import type { AppointmentStatus } from "@/lib/api/appointments/types";
 import type {
   BookingUsage,
   ClinicAppointment,
+  ClinicMember,
   ClinicMetrics,
 } from "@/lib/api/clinic/types";
 import { PLAN_VALUES } from "@/lib/plans";
@@ -63,12 +64,41 @@ const todayAppointmentsSchema = z.object({
   ),
 });
 
+const clinicUsersSchema = z.array(
+  z.object({
+    userId: z.string(),
+    name: z.string(),
+    lastName: z.string(),
+    email: z.string(),
+    phone: z.string(),
+    role: z.enum(["ADMIN", "DOCTOR", "USER"]),
+    specialties: z.array(z.string()),
+  }),
+);
+
 const clinicPath = (clinicId: string, route: string) =>
   `/api/clinics/${pathSegment(clinicId)}/${route}`;
 
 // Aparte del api de Railway: Inicio de la sede con `BACKEND=serverless`
 // (docs/features/inicio-sede-uso-mes/plan.md).
 export const serverlessClinicsApi = {
+  /**
+   * Los miembros de la sede (backend-infra/docs/spec/user-invitations), en la
+   * forma de Railway: en backend-infra el médico es su usuario, y cada
+   * especialidad es su nombre (D-2 de docs/features/usuarios-serverless/plan.md).
+   */
+  users: async (clinicId: string): Promise<ClinicMember[]> => {
+    const response = await backendFetch(clinicPath(clinicId, "users"), {
+      session: true,
+    });
+    return clinicUsersSchema
+      .parse(await response.json())
+      .map(({ userId, specialties, ...user }) => ({
+        ...user,
+        doctorProfileId: user.role === "DOCTOR" ? userId : null,
+        specialties: specialties.map((name) => ({ id: name, name })),
+      }));
+  },
   /** La tarjeta de uso del mes; la ruta sólo responde a un `ADMIN` (D-2). */
   bookingUsage: async (clinicId: string): Promise<BookingUsage> => {
     const response = await backendFetch(clinicPath(clinicId, "booking-usage"), {

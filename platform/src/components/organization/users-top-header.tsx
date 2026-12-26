@@ -12,6 +12,11 @@ interface Props {
   clinics: { id: string; name: string }[];
   specialties: Specialty[];
   currentUserEmail?: string;
+  /**
+   * Sin invitar con `serverless`, hasta que backend-infra invite (D-6 de
+   * docs/features/usuarios-serverless/plan.md).
+   */
+  canInvite?: boolean;
 }
 
 export const OrganizationUsersTopHeader = ({
@@ -20,6 +25,7 @@ export const OrganizationUsersTopHeader = ({
   clinics,
   specialties,
   currentUserEmail,
+  canInvite = true,
 }: Props) => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
@@ -31,19 +37,23 @@ export const OrganizationUsersTopHeader = ({
           Personas con acceso a {organizationName} o a alguna de sus sedes.
         </p>
       </div>
-      <Button onClick={() => setInviteModalOpen(true)}>
-        <UserPlus className="mr-2 h-4 w-4" />
-        Invitar usuario
-      </Button>
-      <InviteUserModal
-        isOpen={inviteModalOpen}
-        setIsOpen={setInviteModalOpen}
-        organizationId={organizationId}
-        organizationName={organizationName}
-        clinics={clinics}
-        specialties={specialties}
-        currentUserEmail={currentUserEmail}
-      />
+      {canInvite && (
+        <>
+          <Button onClick={() => setInviteModalOpen(true)}>
+            <UserPlus className="mr-2 h-4 w-4" />
+            Invitar usuario
+          </Button>
+          <InviteUserModal
+            isOpen={inviteModalOpen}
+            setIsOpen={setInviteModalOpen}
+            organizationId={organizationId}
+            organizationName={organizationName}
+            clinics={clinics}
+            specialties={specialties}
+            currentUserEmail={currentUserEmail}
+          />
+        </>
+      )}
     </div>
   );
 };

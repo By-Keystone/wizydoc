@@ -987,6 +987,86 @@ const server = createServer(async (request, response) => {
     });
   }
 
+  // Los usuarios (docs/features/usuarios-serverless/plan.md, D-7): el dueño
+  // del onboarding y una recepcionista invitada, sin contraseña todavía. Sólo
+  // un ADMIN del recurso: el médico invitado (`medico`) recibe 403.
+  const usersPath = /^\/api\/(clinics|organizations)\/([^/]+)\/users$/.exec(
+    url.pathname,
+  );
+  if (request.method === "GET" && usersPath) {
+    requests.push({ path: url.pathname, email: sessionEmail ?? "" });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const [, kind, resourceId] = usersPath;
+    const ownResource =
+      kind === "clinics" ? `clinic-${sessionEmail}` : `org-${sessionEmail}`;
+    if (decodeURIComponent(resourceId) !== ownResource) {
+      return sendJson(response, 404, {
+        message: "No encontramos lo que buscas.",
+      });
+    }
+    if (clinicOnlyRole(sessionEmail)) {
+      return sendJson(response, 403, {
+        message: "No tienes permiso para hacer esto.",
+      });
+    }
+    const owner = personalDataByEmail.get(sessionEmail) ?? {};
+    const ownerRow = {
+      name: owner.givenName ?? "",
+      lastName: owner.familyName ?? "",
+      email: sessionEmail,
+      phone: owner.phone ?? "",
+    };
+    const reception = {
+      name: "Rosa",
+      lastName: "Quispe",
+      email: `recepcion.${sessionEmail}`,
+      phone: "+51911222333",
+    };
+    if (kind === "clinics") {
+      return sendJson(response, 200, [
+        {
+          ...ownerRow,
+          userId: `user-${sessionEmail}`,
+          role: "DOCTOR",
+          specialties: specialtiesByEmail.get(sessionEmail) ?? [],
+        },
+        {
+          ...reception,
+          userId: "user-recepcion",
+          role: "USER",
+          specialties: [],
+        },
+      ]);
+    }
+    return sendJson(response, 200, [
+      {
+        ...ownerRow,
+        invitationStatus: null,
+        accesses: [
+          { clinicId: null, clinicName: null, role: "ADMIN" },
+          {
+            clinicId: `clinic-${sessionEmail}`,
+            clinicName: ONBOARDING_CLINIC_NAME,
+            role: "DOCTOR",
+          },
+        ],
+      },
+      {
+        ...reception,
+        invitationStatus: "pending",
+        accesses: [
+          {
+            clinicId: `clinic-${sessionEmail}`,
+            clinicName: ONBOARDING_CLINIC_NAME,
+            role: "USER",
+          },
+        ],
+      },
+    ]);
+  }
+
   // Los pacientes (docs/features/pacientes-serverless/plan.md, D-7): la sede y
   // la organización del onboarding ven los mismos, sembrados la primera vez.
   // Con `gratis` en el correo, todas las rutas responden 402.
