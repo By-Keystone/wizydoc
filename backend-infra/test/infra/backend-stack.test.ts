@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, buscar a una persona por su correo, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -100,6 +100,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/clinics/{resourceId}/patients/search",
     "/api/organizations",
     "/api/organizations/{resourceId}/patients/search",
+    "/api/organizations/{resourceId}/users/lookup",
     "/api/users/me/onboarding/complete",
     "/api/users/me/password",
   ]);
@@ -123,6 +124,8 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/clinics/{resourceId}/patients/search": "SearchClinicPatientsFunction",
     "/api/organizations/{resourceId}/patients/search":
       "SearchOrganizationPatientsFunction",
+    "/api/organizations/{resourceId}/users/lookup":
+      "LookupOrganizationUserFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -1159,6 +1162,32 @@ test("las listas de usuarios sólo las usa un ADMIN del recurso, leen las member
     const { Variables } = functionProperties(template, name).Environment;
     assert.deepEqual(JSON.parse(Variables.ROUTE_POLICY).roles, ["ADMIN"], name);
   }
+});
+
+test("buscar a una persona sólo lo hace un ADMIN de la organización, lee la cuenta, sus membership, su correo, las sedes y sus citas, sin escribir nada", () => {
+  const template = synthesizeBackend();
+  const name = "LookupOrganizationUserFunction";
+
+  const access = accessByAction(template, name);
+  assert.deepEqual(access["dynamodb:Query (índice)"], [
+    "ORG#*",
+    "CLINIC#*",
+    "USER_EMAIL#*",
+  ]);
+  assert.ok(access["dynamodb:GetItem"]?.includes("ACCOUNT#*"));
+  assert.ok(access["dynamodb:Query"]?.includes("USER#*"));
+  for (const write of [
+    "dynamodb:PutItem",
+    "dynamodb:UpdateItem",
+    "dynamodb:DeleteItem",
+    "dynamodb:ConditionCheckItem",
+  ]) {
+    assert.equal(access[write], undefined, write);
+  }
+  const { Variables } = functionProperties(template, name).Environment;
+  const policy = JSON.parse(Variables.ROUTE_POLICY);
+  assert.equal(policy.resourceType, "ORGANIZATION");
+  assert.deepEqual(policy.roles, ["ADMIN"]);
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {

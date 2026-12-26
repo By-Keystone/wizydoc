@@ -3,12 +3,19 @@ import type { AuthorizeRequestUseCase } from "../../../authorization/application
 import { handlePrivateRoute } from "../../../authorization/handlers/private-route";
 import {
   type ApiGatewayResult,
+  HTTP_STATUS,
+  messageResponse,
   noStoreJsonResponse,
   type PrivateApiGatewayEvent,
+  parseJsonBody,
 } from "../../../http/api-gateway";
 import type { ListClinicUsersUseCase } from "../application/list-clinic-users.usecase";
 import type { ListOrganizationUsersUseCase } from "../application/list-organization-users.usecase";
-import { USERS_READ_FAILED } from "./http-messages";
+import {
+  type LookupOrganizationUserUseCase,
+  lookupOrganizationUserBodySchema,
+} from "../application/lookup-organization-user.usecase";
+import { USER_LOOKUP_FAILED, USERS_READ_FAILED } from "./http-messages";
 
 type Authorize = Pick<AuthorizeRequestUseCase, "execute">;
 
@@ -58,3 +65,39 @@ export const handleListOrganizationUsers = (
       ),
     USERS_READ_FAILED,
   );
+
+export const handleLookupOrganizationUser = async (
+  event: PrivateApiGatewayEvent,
+  {
+    authorizeRequest,
+    lookupOrganizationUser,
+  }: {
+    authorizeRequest: Authorize;
+    lookupOrganizationUser: Pick<LookupOrganizationUserUseCase, "execute">;
+  },
+): Promise<ApiGatewayResult> => {
+  // El cuerpo se valida antes que la sesión: uno inválido no cuesta lecturas.
+  const body = lookupOrganizationUserBodySchema.safeParse(
+    parseJsonBody(event.body),
+  );
+  if (!body.success) {
+    return messageResponse(
+      HTTP_STATUS.BAD_REQUEST,
+      body.error.issues[0]?.message ?? "Correo inválido",
+    );
+  }
+  return handlePrivateRoute(
+    event,
+    authorizeRequest,
+    async ({ membership }) => {
+      if (!membership) throw new Error("La policy no resolvió la membership");
+      const user = await lookupOrganizationUser.execute({
+        accountId: membership.accountId,
+        organizationId: membership.resourceId,
+        email: body.data.email,
+      });
+      return noStoreJsonResponse({ user });
+    },
+    USER_LOOKUP_FAILED,
+  );
+};
