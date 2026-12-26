@@ -1,7 +1,9 @@
 import "server-only";
 
 import { backendFetch } from "@/lib/api/backend/fetch";
+import { pathSegment } from "@/lib/api/backend/segment";
 import type { ClinicInput } from "@/lib/onboarding/clinic";
+import type { OrganizationUser } from "./types";
 import z from "zod";
 
 const organizationsSchema = z.object({
@@ -13,6 +15,23 @@ const organizationsSchema = z.object({
     }),
   ),
 });
+
+const organizationUsersSchema = z.array(
+  z.object({
+    name: z.string(),
+    lastName: z.string(),
+    email: z.string(),
+    phone: z.string(),
+    invitationStatus: z.literal("pending").nullable(),
+    accesses: z.array(
+      z.object({
+        clinicId: z.string().nullable(),
+        clinicName: z.string().nullable(),
+        role: z.enum(["ADMIN", "DOCTOR", "USER"]),
+      }),
+    ),
+  }),
+);
 
 const summarySchema = z.object({
   clinicCount: z.number().int().nonnegative(),
@@ -26,6 +45,14 @@ export type ServerlessOrganization = z.infer<
 // Aparte de `index.ts`, que llama al api de Railway: éste es el de
 // backend-infra, con `BACKEND=serverless`.
 export const serverlessOrganizationsApi = {
+  /** Las personas de la organización, con sus accesos; la misma forma que Railway. */
+  users: async (organizationId: string): Promise<OrganizationUser[]> => {
+    const response = await backendFetch(
+      `/api/organizations/${pathSegment(organizationId)}/users`,
+      { session: true },
+    );
+    return organizationUsersSchema.parse(await response.json());
+  },
   /**
    * «Tu consultorio»: crea la organización y su sede. Un pedido idéntico
    * dentro de 24 horas no crea otra y responde lo mismo.
