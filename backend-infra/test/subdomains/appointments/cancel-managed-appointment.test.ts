@@ -3,6 +3,11 @@ import { test } from "node:test";
 import { CancelManagedAppointmentUseCase } from "../../../src/subdomains/appointments/application/cancel-managed-appointment.usecase";
 import { ManagedAppointmentViews } from "../../../src/subdomains/appointments/application/get-managed-appointment.usecase";
 import { ManagedAppointments } from "../../../src/subdomains/appointments/application/managed-appointment";
+import type {
+  DoctorCancellationNotice,
+  ICancellationEmails,
+  PatientCancellationNotice,
+} from "../../../src/subdomains/appointments/application/ports/cancellation-emails.port";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import {
   accessTokenOf,
@@ -17,6 +22,7 @@ import {
   InMemoryAccountPlans,
   InMemoryAppointments,
   InMemoryBookingDirectory,
+  InMemoryOwnerContacts,
 } from "../../fakes";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
@@ -28,6 +34,23 @@ const NOW = new Date("2026-12-14T15:10:00.000Z");
 // Domingo 20, 21:30 de Lima: faltan 11 horas y media.
 const LATE = new Date("2026-12-21T02:30:00.000Z");
 const SLOT = `${SEDE}#${ANA}#2026-12-21T09:00`;
+
+class RecordingCancellationEmails implements ICancellationEmails {
+  readonly patients: PatientCancellationNotice[] = [];
+  readonly doctors: DoctorCancellationNotice[] = [];
+  failPatient = false;
+  failDoctor = false;
+
+  async sendToPatient(notice: PatientCancellationNotice) {
+    if (this.failPatient) throw new Error("SES no disponible");
+    this.patients.push(notice);
+  }
+
+  async sendToDoctor(notice: DoctorCancellationNotice) {
+    if (this.failDoctor) throw new Error("SES no disponible");
+    this.doctors.push(notice);
+  }
+}
 
 const setup = () => {
   const patient = createPatient(
@@ -53,6 +76,7 @@ const setup = () => {
       specialty: "Pediatría",
       wall: { date: "2026-12-21", time: "09:00" },
       accessSecretHash: access.secretHash,
+      contactEmail: "lucia.reserva@example.com",
     },
     NOW,
   );
@@ -77,6 +101,13 @@ const setup = () => {
     familyName: "Rojas",
     treatment: "DRA",
   });
+  const contacts = new InMemoryOwnerContacts();
+  contacts.users.set(ANA, {
+    email: "ana@example.com",
+    givenName: "Ana",
+    familyName: "Rojas",
+  });
+  const emails = new RecordingCancellationEmails();
   const token = accessTokenOf(appointment.id, access.secret);
   const call = async (body: Record<string, unknown>, now = NOW) => {
     const response = await handleCancelManagedAppointment(
@@ -86,13 +117,16 @@ const setup = () => {
           managed: new ManagedAppointments(appointments, plans),
           views: new ManagedAppointmentViews(directory),
           appointments,
+          directory,
+          contacts,
+          emails,
           now: () => now,
         }),
       },
     );
     return { status: response.statusCode, body: JSON.parse(response.body) };
   };
-  return { appointment, appointments, token, call };
+  return { appointment, appointments, emails, token, call };
 };
 
 test("a 12 horas o más, con un motivo de la lista, cancela, libera el horario y responde la cita cancelada", async () => {
@@ -176,6 +210,8 @@ test("una cita ya cancelada, o con otra hora que expectedScheduledAt, responde 4
     assert.equal(body.code, "APPOINTMENT_CHANGED");
   }
   assert.equal(moved.appointments.appointments[0].status, "PENDING");
+  // Sólo el primer pedido avisa.
+  assert.equal(cancelled.emails.doctors.length, 1);
 });
 
 test("si la cita cambia entre leerla y cancelarla, responde 409 APPOINTMENT_CHANGED", async () => {
@@ -194,6 +230,71 @@ test("si la cita cambia entre leerla y cancelarla, responde 409 APPOINTMENT_CHAN
 
   assert.equal(status, 409);
   assert.equal(body.code, "APPOINTMENT_CHANGED");
+  assert.equal(flow.emails.patients.length, 0);
+});
+
+test("avisa al paciente y al médico, con el motivo", async () => {
+  const flow = setup();
+
+  await flow.call({ reason: "SEEN_ELSEWHERE" });
+
+  assert.deepEqual(flow.emails.patients, [
+    // Al correo de la reserva, que ya recibió el link; no al de la ficha.
+    { to: "lucia.reserva@example.com", accessToken: flow.token },
+  ]);
+  assert.deepEqual(flow.emails.doctors, [
+    {
+      to: "ana@example.com",
+      doctorName: "Ana",
+      clinicName: "Sede Miraflores",
+      scheduledAt: "lunes, 21 de diciembre de 2026, 9:00 a. m.",
+      specialty: "Pediatría",
+      reason: "Me atenderé en otro lugar",
+      accountId: ACCOUNT,
+      clinicId: SEDE,
+    },
+  ]);
+});
+
+test("si falla un correo, la cita queda cancelada igual, el otro aviso sale y responde 200", async () => {
+  for (const failing of ["failPatient", "failDoctor"] as const) {
+    const flow = setup();
+    flow.emails[failing] = true;
+    const logged: unknown[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => logged.push(...args);
+    try {
+      const { status } = await flow.call({ reason: "CANNOT_MAKE_IT" });
+      assert.equal(status, 200, failing);
+    } finally {
+      console.error = original;
+    }
+    assert.equal(flow.appointments.appointments[0].status, "CANCELLED");
+    assert.equal(
+      flow.emails.patients.length + flow.emails.doctors.length,
+      1,
+      failing,
+    );
+    // Sólo cuál aviso y el nombre del error: ni el token ni el correo.
+    const log = JSON.stringify(logged);
+    assert.ok(!log.includes(flow.token), failing);
+    assert.ok(!log.includes("@example.com"), failing);
+  }
+});
+
+test("una cita sin el correo de la reserva no avisa al paciente, pero sí al médico", async () => {
+  const flow = setup();
+  delete flow.appointments.appointments[0].contactEmail;
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await flow.call({ reason: "CANNOT_MAKE_IT" });
+  } finally {
+    console.error = original;
+  }
+
+  assert.equal(flow.emails.patients.length, 0);
+  assert.equal(flow.emails.doctors.length, 1);
 });
 
 test("con un link que no sirve responde 404 y no cancela", async () => {

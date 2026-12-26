@@ -72,16 +72,28 @@ paciente.
 5. Responde la vista de la cita cancelada. La reserva sigue contando en el mes:
    no se toca `BOOKINGS#…`.
 
-Los correos van en la parte siguiente (4b), para que cada PR quede en unas 400
-líneas. Hasta entonces cancelar no avisa a nadie, pero platform todavía no usa
-la ruta.
+### Los avisos de la cancelación (4b)
+
+Después de la transacción, dos correos de SES, cada uno por su lado: si falla
+uno, el otro sale y la respuesta sigue siendo 200. Un error se registra sólo
+por su nombre.
+- **Al paciente** (`appointment-cancelled-patient`, «Tu cita ha sido
+  cancelada»): con el mismo link de la cita, al correo que se escribió al
+  reservar (`ContactEmail` en la cita) y sin nombre. No va a la ficha, como en
+  el api de Railway: su correo lo pudo poner otra persona
+  ([spec](../manage-link-contact-email/spec.md)). La reserva guarda ese correo
+  junto con el hash del link.
+- **Al médico** (`appointment-cancelled-doctor`, «Tu paciente ha cancelado su
+  cita en <sede>»): la fecha, la especialidad y el motivo, con el link a su
+  panel. Sin datos del paciente. El correo y el nombre del médico salen de su
+  `USER#` (`DynamoDBOwnerContacts.findUser`, con su prueba de contrato).
 
 ## Infraestructura
 
 | Lambda | Tabla |
 |---|---|
 | `GetManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*` |
-| `CancelManagedAppointmentFunction` | `GetItem` en los mismos; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*` |
+| `CancelManagedAppointmentFunction` | `GetItem` en los mismos, sin la ficha; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*`; SES con sus dos plantillas |
 
 Rutas públicas con la clave de platform: `POST api/booking/manage` y `POST api/booking/manage/cancel`, detrás del límite por IP de WAF.
 

@@ -37,7 +37,11 @@ export class DynamoDBOwnerContacts implements IOwnerContacts {
     if (account?.ItemType !== ACCOUNT_ITEM_TYPE || !account.OwnerUserId) {
       return undefined;
     }
-    const user = await this.get<UserItem>(userPk(account.OwnerUserId), [
+    return this.findUser(account.OwnerUserId);
+  }
+
+  async findUser(userId: ULID): Promise<OwnerContact | undefined> {
+    const user = await this.get<UserItem>(userPk(userId), [
       "ItemType",
       "Email",
       "GivenName",

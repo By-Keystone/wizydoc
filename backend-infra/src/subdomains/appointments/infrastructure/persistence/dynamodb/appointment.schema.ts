@@ -39,6 +39,8 @@ export interface AppointmentDynamoDBSchema {
   BookedAt: string;
   BookingMonth: string;
   AccessSecretHash?: string;
+  /** El correo escrito al reservar, para los avisos del link; sólo con link. */
+  ContactEmail?: string;
   /** Falta en las citas de antes de la autogestión: vale 0. */
   RescheduleCount?: number;
   CancelledAt?: string;

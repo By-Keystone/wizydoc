@@ -1,0 +1,7 @@
+Hola:
+
+Tu cita ha sido cancelada. Puedes ver el detalle desde el enlace de tu cita.
+
+Gestionar mi cita: {{manageUrl}}
+
+No compartas este enlace: da acceso a tu cita.

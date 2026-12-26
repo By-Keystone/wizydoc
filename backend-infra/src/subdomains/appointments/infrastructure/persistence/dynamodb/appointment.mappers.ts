@@ -46,6 +46,7 @@ export const fromAppointmentToDynamo = (
   ...(appointment.accessSecretHash && {
     AccessSecretHash: appointment.accessSecretHash,
   }),
+  ...(appointment.contactEmail && { ContactEmail: appointment.contactEmail }),
   RescheduleCount: appointment.rescheduleCount,
   GSI1PK: clinicPk(appointment.clinicId),
   GSI1SK: appointmentGsiSk(appointment.scheduledAt, appointment.id),
@@ -70,6 +71,7 @@ export const fromDynamoToAppointment = (
   bookedAt: new Date(item.BookedAt),
   bookingMonth: item.BookingMonth,
   ...(item.AccessSecretHash && { accessSecretHash: item.AccessSecretHash }),
+  ...(item.ContactEmail && { contactEmail: item.ContactEmail }),
   rescheduleCount: item.RescheduleCount ?? 0,
   ...(item.CancelledAt && { cancelledAt: new Date(item.CancelledAt) }),
   ...(item.CancellationReason && {

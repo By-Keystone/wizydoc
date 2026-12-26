@@ -255,6 +255,23 @@ test("appointments lee el dueño de la cuenta y su correo y nombre, que escribe 
   });
 });
 
+test("appointments lee el correo y el nombre del médico para avisarle de una cancelación, que escribe users", async () => {
+  const doctor = await savedUserItem("DRA");
+  const { client, inputs } = sequenceClient({ Item: doctor });
+
+  const found = await new DynamoDBOwnerContacts(client, "MainTable").findUser(
+    user.id,
+  );
+
+  const [get] = inputs as GetCommandInput[];
+  assert.deepEqual(get.Key, { PK: doctor.PK, SK: doctor.SK });
+  assert.deepEqual(found, {
+    email: user.email,
+    givenName: "Ana",
+    familyName: "Pérez",
+  });
+});
+
 test("el link de reservas muestra al médico con las especialidades que reemplaza organizations, por su clave y en el índice de la sede", async () => {
   const doctorItem = memberships
     .map(fromMembershipToDynamo)

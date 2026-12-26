@@ -1,0 +1,11 @@
+{{#if doctorName}}Hola, {{doctorName}}:{{else}}Hola:{{/if}}
+
+Tu paciente canceló su cita desde el enlace de autogestión.
+
+Fecha y hora: {{scheduledAt}}
+Especialidad: {{specialty}}
+Motivo: {{reason}}
+
+El horario quedó libre para otra reserva. No tienes que hacer nada. Consulta tu agenda en WizyDoc para ver el detalle.
+
+Ver mi agenda: {{agendaUrl}}

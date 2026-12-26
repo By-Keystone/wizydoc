@@ -1,12 +1,15 @@
+import { SESv2Client } from "@aws-sdk/client-sesv2";
 import { getClient } from "../../../dynamodb/client";
 import { requireEnv } from "../../../env";
 import type { ApiGatewayEvent } from "../../../http/api-gateway";
 import { CancelManagedAppointmentUseCase } from "../application/cancel-managed-appointment.usecase";
 import { ManagedAppointmentViews } from "../application/get-managed-appointment.usecase";
 import { ManagedAppointments } from "../application/managed-appointment";
+import { SesCancellationEmails } from "../infrastructure/email/ses/cancellation-emails";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { AppointmentRepository } from "../infrastructure/persistence/dynamodb/appointment.repository";
 import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
+import { DynamoDBOwnerContacts } from "../infrastructure/persistence/dynamodb/owner-contacts";
 import { handleCancelManagedAppointment } from "./cancel-managed-appointment.http";
 
 const tableName = requireEnv("TABLE_NAME");
@@ -22,6 +25,14 @@ const dependencies = {
     ),
     views: new ManagedAppointmentViews(directory),
     appointments,
+    directory,
+    contacts: new DynamoDBOwnerContacts(documentClient, tableName),
+    emails: new SesCancellationEmails(new SESv2Client({}), {
+      fromAddress: requireEnv("EMAIL_FROM"),
+      patientTemplate: requireEnv("APPOINTMENT_CANCELLED_PATIENT_TEMPLATE"),
+      doctorTemplate: requireEnv("APPOINTMENT_CANCELLED_DOCTOR_TEMPLATE"),
+      frontendUrl: requireEnv("FRONTEND_URL"),
+    }),
   }),
 };
 

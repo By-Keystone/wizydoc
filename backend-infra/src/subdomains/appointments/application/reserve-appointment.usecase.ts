@@ -206,7 +206,12 @@ export class ReserveAppointmentUseCase {
         birthDate: input.patient.birthDate,
       },
       monthlyCap: monthlyCapOf(plan),
-      ...(access && { accessSecretHash: access.secretHash }),
+      ...(access && {
+        access: {
+          secretHash: access.secretHash,
+          contactEmail: input.patient.email,
+        },
+      }),
     });
     if (result.kind === "slot-taken") return { kind: "slot-unavailable" };
     if (result.kind === "cap-reached") {
