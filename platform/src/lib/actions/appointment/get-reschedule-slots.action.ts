@@ -1,6 +1,6 @@
 "use server";
 
-import { appointmentsApi } from "@/lib/api/appointments";
+import { manageApi } from "@/lib/api/appointments/manage";
 import type { DoctorSlots } from "@/lib/api/doctor-profile/types";
 
 export async function getRescheduleSlotsAction(
@@ -8,5 +8,5 @@ export async function getRescheduleSlotsAction(
   from: string,
   to: string,
 ): Promise<DoctorSlots> {
-  return appointmentsApi.getRescheduleSlots(token, from, to);
+  return manageApi().getRescheduleSlots(token, from, to);
 }

@@ -48,14 +48,20 @@ api de Railway sigue «Hola, Lucía».
 
 **D-4. La IP del paciente en cada llamada del link.** WAF cuenta los pedidos
 por `x-real-ip` y bloquea con 400 «La solicitud no es válida.» los del link
-que no la traen. `backendFetch` ya la reenvía. Dos cambios en
-`forwardedHeaders`:
-- Una IPv6 se reenvía como la dirección de su red /64 (`2001:db8:1:2::`), que
-  sigue siendo una IP válida: WAF no agrupa por prefijo, y sin esto quien
-  tiene un /64 cambia de dirección en cada pedido. Los límites de `users` ya
-  agrupan por /64, así que para ellos no cambia nada. Una IPv4 mapeada en IPv6
-  (`::ffff:1.2.3.4`) se reenvía como la IPv4.
-- Un valor que no es una IP no se reenvía, como hace el backend.
+que no la traen. `backendFetch` ya la reenvía.
+- En las llamadas del link, una IPv6 va como la dirección de su red /64
+  (`2001:db8:1:2::`), que sigue siendo una IP válida: WAF no agrupa por
+  prefijo, y sin esto quien tiene un /64 cambia de dirección en cada pedido.
+- En las demás llamadas va completa: el registro guarda la IP con la
+  aceptación de los términos, y los límites de `users` ya agrupan por /64 en
+  el backend.
+- En todas, una IPv4 mapeada en IPv6 (`::ffff:1.2.3.4`) va como la IPv4, y un
+  valor que no es una IP no se reenvía, como hace el backend.
+
+**D-6. «Sin horarios» no habla de otros médicos.** Backend-infra no ofrece
+otro médico (fuera de alcance), así que la página dice «No hay horarios libres
+para reprogramar tu cita en las próximas semanas», que vale para los dos
+backends. Sin el nombre del médico, la nota de la cita actual lo omite.
 
 **D-5. El falso backend responde las cinco rutas.**
 - Un gancho de prueba, `POST /__appointment`, crea una cita con su token y sus
@@ -80,7 +86,7 @@ que no la traen. `backendFetch` ya la reenvía. Dos cambios en
 | Parte | Qué entrega | Se verifica con | Tamaño |
 | --- | --- | --- | --- |
 | 1 | Este plan. | Lectura. | — |
-| 2 | D-1 a D-5 y sus e2e. | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~250 líneas |
+| 2 | D-1 a D-6 y sus e2e. | e2e de `serverless` contra el falso backend. `typecheck` y `check`. | ~250 líneas |
 
 ## Criterios de aceptación (propuesta, los confirma el product-manager)
 
@@ -100,5 +106,7 @@ Con `BACKEND=serverless`:
   acaba de tomar el horario…» y se puede elegir otro.
 - [e2e] Cada llamada del link llega al backend con la IP del navegador; una
   IPv6, como la dirección de su red /64.
+- [e2e] Fuera del link, una IPv6 llega completa (el registro la guarda con los
+  términos).
 - Sin `serverless`, la página sigue con el api de Railway y saluda con el
   nombre.

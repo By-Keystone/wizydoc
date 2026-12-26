@@ -133,8 +133,12 @@ function CurrentAppointmentNote({
       <strong className="text-brand-ink">
         {formatWhen(appointment.date, appointment.time)}
       </strong>
-      <br />
-      con {appointment.doctorName}
+      {appointment.doctorName && (
+        <>
+          <br />
+          con {appointment.doctorName}
+        </>
+      )}
     </div>
   );
 }
@@ -285,7 +289,9 @@ export function AppointmentPortalView({ token, initialAppointment }: Props) {
       <Card className="w-full max-w-md p-6">
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold text-brand-teal-dark">
-            Hola, {appointment.patientName}
+            {appointment.patientName
+              ? `Hola, ${appointment.patientName}`
+              : "Hola"}
           </h1>
           <AppointmentStatusBadge status={appointment.status} />
         </div>
@@ -436,9 +442,8 @@ export function AppointmentPortalView({ token, initialAppointment }: Props) {
             No hay horarios disponibles
           </h1>
           <p className="mt-1 text-sm leading-relaxed text-brand-gray">
-            Ni {appointment.doctorName} ni otros médicos de{" "}
-            {appointment.specialty} en esta sede tienen horarios libres en las
-            próximas semanas.
+            No hay horarios libres para reprogramar tu cita en las próximas
+            semanas.
           </p>
           <p className="mt-2 text-[13px] leading-snug text-brand-gray">
             Si no puedes asistir a tu cita, cancélala y reserva de nuevo cuando

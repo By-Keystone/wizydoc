@@ -1,19 +1,19 @@
 import { ApiError } from "@/lib/api/errors";
+import { patientIp } from "./patient-ip";
 
 // Sin `server-only` ni `next/headers` a propósito: el middleware también lo
 // usa para renovar la sesión, y ahí no existen. Igual sólo corre en el
 // servidor de platform: la clave de API no puede llegar al navegador.
 
-const FORWARDED_HEADERS = ["x-real-ip", "user-agent"];
-
 // La IP y el agente del navegador, para que los límites por IP del backend
-// cuenten a cada persona y no al servidor de platform.
+// cuenten a cada persona y no al servidor de platform. La IP sólo si es una IP
+// (`patientIp`).
 export function forwardedHeaders(incoming: Headers): Record<string, string> {
   const forwarded: Record<string, string> = {};
-  for (const name of FORWARDED_HEADERS) {
-    const value = incoming.get(name);
-    if (value) forwarded[name] = value;
-  }
+  const ip = patientIp(incoming.get("x-real-ip") ?? "");
+  if (ip) forwarded["x-real-ip"] = ip;
+  const userAgent = incoming.get("user-agent");
+  if (userAgent) forwarded["user-agent"] = userAgent;
   return forwarded;
 }
 
