@@ -28,6 +28,8 @@ export interface PublicApiGatewayEvent extends ApiGatewayEvent {
 
 export interface PrivateApiGatewayEvent extends ApiGatewayEvent {
   pathParameters: Record<string, string | undefined> | null;
+  /** Sólo las rutas `GET` con consulta la leen. */
+  queryStringParameters?: Record<string, string | undefined> | null;
   requestContext: {
     authorizer?: { claims?: Record<string, unknown> } | null;
   };

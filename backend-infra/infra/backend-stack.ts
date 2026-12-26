@@ -35,6 +35,8 @@ const USER_COGNITO_SUB_INDEX = "GSI2";
 // También agrupa las sedes de cada organización (`ORG#<id>`) y los miembros y
 // los horarios de cada sede (`CLINIC#<id>`).
 const ORGANIZATION_INDEX = "GSI1";
+// Las citas de cada paciente (`PATIENT#<id>`).
+const PATIENT_INDEX = "GSI2";
 
 type TableAccess = Partial<
   Record<
@@ -78,6 +80,13 @@ const CANCEL_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
   "dynamodb:UpdateItem": ["APPOINTMENT#*"],
   "dynamodb:DeleteItem": ["SLOT#*"],
+};
+// La lista y la búsqueda de pacientes (docs/spec/patient-records): el plan de
+// la cuenta por su clave (la sede, en las rutas de sede, ya la da
+// CLINIC_ROUTE_ACCESS). Las fichas de la cuenta y las citas de cada paciente,
+// en los índices.
+const PATIENT_LIST_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*"],
 };
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
@@ -957,6 +966,69 @@ export class BackendStack extends Stack {
       database.table,
       ORGANIZATION_INDEX,
     );
+
+    // Pacientes: una Lambda por ruta, porque la policy va en la función; el
+    // mismo código sirve a la sede y a la organización.
+    for (const { id, handlerName, description, path, method } of [
+      {
+        id: "ListClinicPatientsFunction",
+        handlerName: "list-patients",
+        description: "Lists the patients of a clinic.",
+        path: "api/clinics/{resourceId}/patients",
+        method: "GET",
+      },
+      {
+        id: "ListOrganizationPatientsFunction",
+        handlerName: "list-patients",
+        description: "Lists the patients of an organization.",
+        path: "api/organizations/{resourceId}/patients",
+        method: "GET",
+      },
+      {
+        id: "SearchClinicPatientsFunction",
+        handlerName: "search-patients",
+        description: "Searches the patients of a clinic.",
+        path: "api/clinics/{resourceId}/patients/search",
+        method: "POST",
+      },
+      {
+        id: "SearchOrganizationPatientsFunction",
+        handlerName: "search-patients",
+        description: "Searches the patients of an organization.",
+        path: "api/organizations/{resourceId}/patients/search",
+        method: "POST",
+      },
+    ] as const) {
+      const patientsFunction = this.subdomainFunction(
+        "appointments",
+        id,
+        handlerName,
+        description,
+        { TABLE_NAME: database.table.tableName },
+      );
+      this.addPrivateRoute(
+        apiGateway,
+        database.table,
+        path,
+        method,
+        patientsFunction,
+        {
+          member: true,
+          resourceType: path.startsWith("api/clinics/")
+            ? "CLINIC"
+            : "ORGANIZATION",
+        },
+        PATIENT_LIST_ACCESS,
+      );
+      // GSI1: las fichas de la cuenta y, en las de organización, sus sedes.
+      grantIndexQuery(patientsFunction, database.table, ORGANIZATION_INDEX, [
+        "ACCOUNT#*",
+        ...(path.startsWith("api/organizations/") ? ["ORG#*"] : []),
+      ]);
+      grantIndexQuery(patientsFunction, database.table, PATIENT_INDEX, [
+        "PATIENT#*",
+      ]);
+    }
 
     // Sólo quien atiende en la sede (membership directa DOCTOR); eso lo
     // decide el caso de uso, porque la policy cuenta también el rol heredado.
