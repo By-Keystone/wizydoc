@@ -23,6 +23,8 @@ export class SignUpEmailTemplates extends Construct {
   // Los avisos al dueño al 80 % y al 100 % del tope (docs/spec/booking-cap-emails).
   readonly monthlyCapWarning: SignUpEmailTemplate;
   readonly monthlyCapReached: SignUpEmailTemplate;
+  // El enlace para crear una contraseña nueva (docs/spec/password-reset).
+  readonly passwordReset: SignUpEmailTemplate;
 
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -46,6 +48,10 @@ export class SignUpEmailTemplates extends Construct {
     this.monthlyCapReached = this.template(
       "monthly-cap-reached",
       "Tu link de reservas ya no recibe citas este mes",
+    );
+    this.passwordReset = this.template(
+      "password-reset",
+      "Crea tu contraseña nueva de WizyDoc",
     );
   }
 

@@ -118,6 +118,17 @@ const CONFIRM_SIGN_UP_ACCESS: TableAccess = {
 const SIGN_IN_ACCESS: TableAccess = {
   "dynamodb:UpdateItem": ["SIGN_IN_ATTEMPTS#*"],
 };
+// Recuperar la contraseña (docs/spec/password-reset): el enlace pendiente,
+// cada uno con su límite por IP.
+const REQUEST_PASSWORD_RESET_ACCESS: TableAccess = {
+  "dynamodb:PutItem": ["PASSWORD_RESET#*"],
+  "dynamodb:UpdateItem": ["PASSWORD_RESET_SEND_ATTEMPTS#*"],
+};
+const RESET_PASSWORD_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["USER#*"],
+  "dynamodb:DeleteItem": ["PASSWORD_RESET#*"],
+  "dynamodb:UpdateItem": ["PASSWORD_RESET_ATTEMPTS#*"],
+};
 const VERIFY_SIGN_UP_CODE_ACCESS: TableAccess = {
   "dynamodb:PutItem": ["SIGN_UP_VERIFICATION#*"],
   "dynamodb:UpdateItem": ["SIGN_UP_CODE#*", "SIGN_UP_VERIFY_ATTEMPTS#*"],
@@ -339,6 +350,56 @@ export class BackendStack extends Stack {
       "cognito-idp:DescribeUserPoolClient",
     );
 
+    const requestPasswordResetFunction = this.subdomainFunction(
+      "users",
+      "RequestPasswordResetFunction",
+      "request-password-reset",
+      "Sends the link to create a new password when the email has an account.",
+      {
+        TABLE_NAME: database.table.tableName,
+        FRONTEND_URL: props.frontendUrl,
+        EMAIL_FROM: props.emailFrom,
+        PASSWORD_RESET_TEMPLATE: emailTemplates.passwordReset.name,
+      },
+    );
+    grantTableAccess(
+      requestPasswordResetFunction,
+      database.table,
+      REQUEST_PASSWORD_RESET_ACCESS,
+    );
+    // Sólo los correos: la ruta es pública y GSI1 también agrupa sedes.
+    grantIndexQuery(
+      requestPasswordResetFunction,
+      database.table,
+      USER_EMAIL_INDEX,
+      ["USER_EMAIL#*"],
+    );
+    requestPasswordResetFunction.addToRolePolicy(
+      sendEmailWithTemplates([emailTemplates.passwordReset]),
+    );
+    requestPasswordResetFunction.node.addDependency(emailTemplates);
+
+    const resetPasswordFunction = this.subdomainFunction(
+      "users",
+      "ResetPasswordFunction",
+      "reset-password",
+      "Saves the new password from a reset link and signs the user out everywhere.",
+      {
+        TABLE_NAME: database.table.tableName,
+        USER_POOL_ID: authentication.userPool.userPoolId,
+      },
+    );
+    grantTableAccess(
+      resetPasswordFunction,
+      database.table,
+      RESET_PASSWORD_ACCESS,
+    );
+    authentication.userPool.grant(
+      resetPasswordFunction,
+      "cognito-idp:AdminSetUserPassword",
+      "cognito-idp:AdminUserGlobalSignOut",
+    );
+
     const sessionEnvironment = {
       USER_POOL_ID: authentication.userPool.userPoolId,
       PLATFORM_CLIENT_ID: authentication.platformClient.userPoolClientId,
@@ -397,6 +458,17 @@ export class BackendStack extends Stack {
     authResource
       .addResource("sign-out")
       .addMethod("POST", new apigateway.LambdaIntegration(signOutFunction));
+    const passwordResetResource = authResource.addResource("password-reset");
+    passwordResetResource.addMethod(
+      "POST",
+      new apigateway.LambdaIntegration(requestPasswordResetFunction),
+    );
+    passwordResetResource
+      .addResource("confirm")
+      .addMethod(
+        "POST",
+        new apigateway.LambdaIntegration(resetPasswordFunction),
+      );
     // El portal de reservas: rutas públicas, sólo con la clave de API
     // (docs/spec/booking-portal-read).
     const getBookingClinicFunction = this.subdomainFunction(

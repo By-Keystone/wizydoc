@@ -5,6 +5,12 @@ import { Template } from "aws-cdk-lib/assertions";
 import { SignUpEmailTemplates } from "../../infra/sign-up-email-templates";
 import { createSignUpCode } from "../../src/subdomains/users/domain/sign-up-code.entity";
 import type { User } from "../../src/subdomains/users/domain/user.entity";
+import {
+  createPasswordReset,
+  PASSWORD_RESET_LIFETIME_MINUTES,
+} from "../../src/subdomains/users/domain/password-reset.entity";
+import type { PersonNameVO } from "../../src/subdomains/users/domain/value-objects/person-name.vo";
+import { SesPasswordResetEmails } from "../../src/subdomains/users/infrastructure/email/ses/password-reset-emails";
 import type { SesSignUpEmails } from "../../src/subdomains/users/infrastructure/email/ses/sign-up-emails";
 import {
   buildUser,
@@ -164,4 +170,63 @@ test("cada plantilla usa exactamente los datos que manda el adaptador, en el HTM
     assert.ok(visibleText(html).startsWith("Hola,"), templateName);
     assert.ok(text.startsWith("Hola,"), templateName);
   }
+});
+
+// docs/spec/password-reset: el correo de hoy, con el enlace en el fragmento.
+const renderPasswordReset = async (givenName: PersonNameVO | undefined) => {
+  const { sesClient, inputs } = capturingSes();
+  const user = buildUser();
+  const reset = createPasswordReset(user.id);
+  await new SesPasswordResetEmails(sesClient, {
+    fromAddress: "WizyDoc <no-reply@wizydoc.app>",
+    frontendUrl: "https://app.wizydoc.app/",
+    templateName: `${TEMPLATES_STACK_NAME}-password-reset`,
+  }).sendPasswordReset({ email: user.email, givenName, token: reset.token });
+
+  const [sent] = inputs;
+  const sesTemplate = SES_TEMPLATES.get(
+    sent.Content?.Template?.TemplateName ?? "",
+  );
+  assert.ok(sesTemplate);
+  const templateData = templateDataOf(sent);
+  return {
+    sent,
+    reset,
+    sesTemplate,
+    templateData,
+    html: fillPlaceholders(sesTemplate.HtmlPart, templateData),
+    text: fillPlaceholders(sesTemplate.TextPart, templateData),
+  };
+};
+
+test("el correo para recuperar la contraseña lleva el enlace en el fragmento, dura 1 hora y usa exactamente los datos que manda el adaptador", async () => {
+  const email = await renderPasswordReset("Ana" as PersonNameVO);
+  // La plantilla dice «1 hora»: si cambia la duración, falla aquí.
+  assert.equal(PASSWORD_RESET_LIFETIME_MINUTES, 60);
+
+  assert.deepEqual(email.sent.Destination?.ToAddresses, ["ana@clinica.pe"]);
+  assert.equal(
+    email.sesTemplate.SubjectPart,
+    "Crea tu contraseña nueva de WizyDoc",
+  );
+  const keys = Object.keys(email.templateData).sort();
+  assert.deepEqual(placeholdersOf(email.sesTemplate.HtmlPart), keys);
+  assert.deepEqual(placeholdersOf(email.sesTemplate.TextPart), keys);
+  const resetUrl = `https://app.wizydoc.app/reset-password#token=${email.reset.token}`;
+  assert.deepEqual(buttonsOf(email.html), [
+    { label: "Crear contraseña nueva", href: resetUrl },
+  ]);
+  assert.ok(email.text.includes(resetUrl));
+  assertSaysInBothParts(email, [
+    "Hola Ana,",
+    "El enlace vence en 1 hora y sirve una sola vez.",
+    "Si no lo pediste, ignora este correo; tu contraseña no cambia.",
+  ]);
+});
+
+test("sin nombre todavía, el correo para recuperar la contraseña saluda con «Hola,»", async () => {
+  const email = await renderPasswordReset(undefined);
+
+  assert.ok(visibleText(email.html).startsWith("Hola,"));
+  assert.ok(email.text.startsWith("Hola,"));
 });

@@ -213,6 +213,15 @@ export class InMemoryUsers implements IUserRepository, ISessionRepository {
     return this.users.some((user) => user.email === email);
   }
 
+  async findPasswordResetRecipient(email: EmailVO) {
+    const user = this.users.find((candidate) => candidate.email === email);
+    return user ? { id: user.id, givenName: user.givenName } : undefined;
+  }
+
+  async findCognitoSub(userId: string) {
+    return this.users.find(({ id }) => id === userId)?.cognitoSub;
+  }
+
   async isConfirmed(cognitoSub: string): Promise<boolean> {
     if (this.failOnRead) throw new Error("DynamoDB no disponible");
     return this.users.some(

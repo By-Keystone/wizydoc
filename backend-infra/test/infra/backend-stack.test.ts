@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida y cambiar la contraseña, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -82,6 +82,8 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
 
   assert.deepEqual(routePaths(template), [
     "/api/accounts/me/organizations",
+    "/api/auth/password-reset",
+    "/api/auth/password-reset/confirm",
     "/api/auth/sign-in",
     "/api/auth/sign-out",
     "/api/auth/sign-up/code",
@@ -95,6 +97,8 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/users/me/password",
   ]);
   const lambdaByPath: Record<string, string> = {
+    "/api/auth/password-reset": "RequestPasswordResetFunction",
+    "/api/auth/password-reset/confirm": "ResetPasswordFunction",
     "/api/auth/sign-in": "SignInFunction",
     "/api/auth/sign-out": "SignOutFunction",
     "/api/auth/sign-up/code": "RequestSignUpCodeFunction",
@@ -577,6 +581,7 @@ test("la Lambda del pedido del código recibe los nombres de sus dos plantillas 
       "BackendTest-appointment-confirmed",
       "BackendTest-monthly-cap-reached",
       "BackendTest-monthly-cap-warning",
+      "BackendTest-password-reset",
       "BackendTest-sign-up-code",
     ],
   );
@@ -600,6 +605,47 @@ test("el pedido del código puede enviar sus dos plantillas", () => {
 
   assert.ok(policy.includes(":template/BackendTest-sign-up-code"));
   assert.ok(policy.includes(":template/BackendTest-account-exists"));
+});
+
+test("recuperar la contraseña sólo lee y escribe sus ítems, manda sólo su plantilla y sólo cambia la contraseña en Cognito", () => {
+  const template = synthesizeBackend();
+
+  // Del índice, sólo los correos: la ruta es pública y GSI1 también agrupa
+  // sedes.
+  assert.deepEqual(accessByAction(template, "RequestPasswordResetFunction"), {
+    "dynamodb:PutItem": ["PASSWORD_RESET#*"],
+    "dynamodb:UpdateItem": ["PASSWORD_RESET_SEND_ATTEMPTS#*"],
+    "dynamodb:Query (índice)": ["USER_EMAIL#*"],
+  });
+  const requestPolicy = policyFor(template, "RequestPasswordResetFunction");
+  assert.ok(requestPolicy.includes(":template/BackendTest-password-reset"));
+  assert.equal(
+    requestPolicy.includes(":template/BackendTest-sign-up-code"),
+    false,
+  );
+  assert.equal(requestPolicy.includes("cognito-idp:"), false);
+  assert.equal(
+    functionProperties(template, "RequestPasswordResetFunction").Environment
+      .Variables.PASSWORD_RESET_TEMPLATE,
+    "BackendTest-password-reset",
+  );
+
+  assert.deepEqual(accessByAction(template, "ResetPasswordFunction"), {
+    "dynamodb:GetItem": ["USER#*"],
+    "dynamodb:DeleteItem": ["PASSWORD_RESET#*"],
+    "dynamodb:UpdateItem": ["PASSWORD_RESET_ATTEMPTS#*"],
+  });
+  const resetPolicy = JSON.parse(policyFor(template, "ResetPasswordFunction"));
+  const cognitoActions = resetPolicy.Statement.flatMap(
+    ({ Action }: { Action: string | string[] }) => Action,
+  )
+    .filter((action: string) => action.startsWith("cognito-idp:"))
+    .sort();
+  assert.deepEqual(cognitoActions, [
+    "cognito-idp:AdminSetUserPassword",
+    "cognito-idp:AdminUserGlobalSignOut",
+  ]);
+  assert.equal(JSON.stringify(resetPolicy).includes("ses:"), false);
 });
 
 test("las Lambdas de los usuarios tienen 15 segundos, 512 MB y logs que se conservan un mes", () => {
@@ -726,6 +772,8 @@ const PUBLIC_ROUTES = [
   "GET /api/booking/clinics/{clinicId}",
   "GET /api/booking/clinics/{clinicId}/doctors/{doctorUserId}/slots",
   "GET /health",
+  "POST /api/auth/password-reset",
+  "POST /api/auth/password-reset/confirm",
   "POST /api/auth/sign-in",
   "POST /api/auth/sign-out",
   "POST /api/auth/sign-up/code",
