@@ -23,3 +23,5 @@ export const SPECIALTY_LIST_FAILED =
   "No pudimos cargar las especialidades. Intenta de nuevo.";
 export const CLINIC_PHONE_SAVE_FAILED =
   "No pudimos guardar el número. Intenta de nuevo.";
+export const USERS_READ_FAILED =
+  "No pudimos cargar los usuarios. Intenta de nuevo.";

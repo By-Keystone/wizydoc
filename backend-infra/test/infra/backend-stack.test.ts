@@ -143,7 +143,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
   }
 });
 
-test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario y las especialidades del médico, la lista de especialidades, el uso del mes de la sede, los pacientes y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
+test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las memberships, el horario y las especialidades del médico, la lista de especialidades, el uso del mes de la sede, los pacientes, los usuarios y el portal de reservas, exigen la clave de platform y no hay ruta comodín", () => {
   const template = synthesizeBackend();
 
   const getMethods = Object.values(
@@ -175,11 +175,13 @@ test("las rutas GET son /health, /api/me, /api/organizations, su resumen, las me
       "/api/clinics/{resourceId}/metrics",
       "/api/clinics/{resourceId}/patients",
       "/api/clinics/{resourceId}/patients/{patientId}",
+      "/api/clinics/{resourceId}/users",
       "/api/me",
       "/api/organizations",
       "/api/organizations/{resourceId}/patients",
       "/api/organizations/{resourceId}/patients/{patientId}",
       "/api/organizations/{resourceId}/summary",
+      "/api/organizations/{resourceId}/users",
       "/api/specialties",
       "/api/users/me/memberships",
       "/health",
@@ -862,11 +864,14 @@ test("toda ruta privada declara su policy y exige la clave de platform y el ID t
   }
 });
 
-// Las memberships leen las sedes sueltas de quien es miembro sólo de ellas,
-// aunque la ruta no sea de una sede (docs/spec/workspace-selection/spec.md).
+// Leen sedes aunque la ruta no sea de una sede: las memberships, las sedes
+// sueltas de quien es miembro sólo de ellas (docs/spec/workspace-selection);
+// la ficha de la organización, las sedes de su historial; la lista de usuarios
+// de la organización, el nombre de cada sede (docs/spec/user-invitations).
 const READS_CLINICS_WITHOUT_ROUTE = [
   "ListMembershipsFunction",
   "GetOrganizationPatientFunction",
+  "ListOrganizationUsersFunction",
 ];
 
 test("toda Lambda de una ruta privada puede leer al usuario de la sesión y sus memberships", () => {
@@ -1121,6 +1126,38 @@ test("la única ruta PATCH es editar la ficha, en la sede y en la organización,
     ]) {
       assert.equal(access[write], undefined, `${name} ${write}`);
     }
+  }
+});
+
+test("las listas de usuarios sólo las usa un ADMIN del recurso, leen las membership del índice y a las personas por su clave, sin escribir nada", () => {
+  const template = synthesizeBackend();
+
+  for (const [name, index, getItems] of [
+    ["ListClinicUsersFunction", ["CLINIC#*"], ["USER#*"]],
+    [
+      "ListOrganizationUsersFunction",
+      ["ORG#*", "CLINIC#*"],
+      ["USER#*", "CLINIC#*"],
+    ],
+  ] as const) {
+    const access = accessByAction(template, name);
+    assert.deepEqual(access["dynamodb:Query (índice)"], index, name);
+    for (const prefix of getItems) {
+      assert.ok(
+        access["dynamodb:GetItem"]?.includes(prefix),
+        `${name} ${prefix}`,
+      );
+    }
+    for (const write of [
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:ConditionCheckItem",
+    ]) {
+      assert.equal(access[write], undefined, `${name} ${write}`);
+    }
+    const { Variables } = functionProperties(template, name).Environment;
+    assert.deepEqual(JSON.parse(Variables.ROUTE_POLICY).roles, ["ADMIN"], name);
   }
 });
 

@@ -979,6 +979,66 @@ export class BackendStack extends Stack {
       ORGANIZATION_INDEX,
     );
 
+    // Usuarios de la sede y de la organización (docs/spec/user-invitations):
+    // sólo `ADMIN` del recurso. Las dos leen las membership del índice y a cada
+    // persona por su clave; la de la organización, también sus sedes en el
+    // índice y el nombre de cada una.
+    for (const route of [
+      {
+        id: "ListClinicUsersFunction",
+        handlerName: "list-clinic-users",
+        description: "Lists the members of a clinic.",
+        path: "api/clinics/{resourceId}/users",
+        method: "GET",
+        resourceType: "CLINIC",
+        access: { "dynamodb:GetItem": ["USER#*"] },
+        index: ["CLINIC#*"],
+      },
+      {
+        id: "ListOrganizationUsersFunction",
+        handlerName: "list-organization-users",
+        description:
+          "Lists the people of an organization with their accesses to it and its clinics.",
+        path: "api/organizations/{resourceId}/users",
+        method: "GET",
+        resourceType: "ORGANIZATION",
+        access: { "dynamodb:GetItem": ["USER#*", "CLINIC#*"] },
+        index: ["ORG#*", "CLINIC#*"],
+      },
+    ] satisfies {
+      id: string;
+      handlerName: string;
+      description: string;
+      path: string;
+      method: "GET";
+      resourceType: "CLINIC" | "ORGANIZATION";
+      access: TableAccess;
+      index: string[];
+    }[]) {
+      const usersFunction = this.subdomainFunction(
+        "organizations",
+        route.id,
+        route.handlerName,
+        route.description,
+        { TABLE_NAME: database.table.tableName },
+      );
+      this.addPrivateRoute(
+        apiGateway,
+        database.table,
+        route.path,
+        route.method,
+        usersFunction,
+        { member: true, resourceType: route.resourceType, roles: ["ADMIN"] },
+        route.access,
+      );
+      grantIndexQuery(
+        usersFunction,
+        database.table,
+        ORGANIZATION_INDEX,
+        route.index,
+      );
+    }
+
     // Pacientes: una Lambda por ruta, porque la policy va en la función; el
     // mismo código sirve a la sede y a la organización.
     for (const { id, handlerName, description, path, method } of [
