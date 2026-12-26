@@ -71,6 +71,10 @@ export const fromDynamoToAppointment = (
   bookingMonth: item.BookingMonth,
   ...(item.AccessSecretHash && { accessSecretHash: item.AccessSecretHash }),
   rescheduleCount: item.RescheduleCount ?? 0,
+  ...(item.CancelledAt && { cancelledAt: new Date(item.CancelledAt) }),
+  ...(item.CancellationReason && {
+    cancellationReason: item.CancellationReason,
+  }),
 });
 
 export const fromTakenSlotToDynamo = (

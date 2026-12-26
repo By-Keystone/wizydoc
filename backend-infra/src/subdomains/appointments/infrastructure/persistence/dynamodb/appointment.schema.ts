@@ -11,6 +11,7 @@ import type {
   TakenSlotPk,
 } from "../../../../../dynamodb/keys";
 import type { AppointmentStatus } from "../../../domain/appointment.entity";
+import type { CancellationReason } from "../../../domain/cancellation";
 import type { DocumentType } from "../../../domain/patient.entity";
 
 export const APPOINTMENT_ITEM_TYPE = "APPOINTMENT";
@@ -40,6 +41,8 @@ export interface AppointmentDynamoDBSchema {
   AccessSecretHash?: string;
   /** Falta en las citas de antes de la autogestión: vale 0. */
   RescheduleCount?: number;
+  CancelledAt?: string;
+  CancellationReason?: CancellationReason;
   // GSI1: la agenda de la sede. GSI2: el historial del paciente.
   GSI1PK: ClinicPk;
   GSI1SK: AppointmentGsiSk;

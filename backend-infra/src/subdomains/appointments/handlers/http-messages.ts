@@ -24,3 +24,8 @@ export const MANAGE_LINK_UNAVAILABLE = "Este enlace ya no está disponible.";
 export const MANAGE_LINK_UNAVAILABLE_CODE = "NOT_FOUND";
 export const MANAGE_VIEW_FAILED =
   "No pudimos cargar tu cita. Intenta de nuevo.";
+export const LESS_THAN_NOTICE =
+  "Ya no puedes cambiar esta cita desde este enlace porque faltan menos de 12 horas.";
+export const APPOINTMENT_CHANGED =
+  "Tu cita cambió mientras elegías. Alguien canceló o reprogramó esta cita desde otra pestaña o dispositivo. Recarga para ver cómo quedó.";
+export const CANCEL_FAILED = "No pudimos cancelar tu cita. Intenta de nuevo.";

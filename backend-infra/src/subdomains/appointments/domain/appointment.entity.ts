@@ -5,6 +5,7 @@ import {
   wallTimeSchema,
   wallTimeToInstant,
 } from "../../../clinic-time";
+import type { CancellationReason } from "./cancellation";
 
 export const APPOINTMENT_STATUSES = [
   "PENDING",
@@ -51,6 +52,9 @@ export interface Appointment {
   accessSecretHash?: string;
   /** Cuántas veces la reprogramó el paciente: 0 o 1. */
   rescheduleCount: number;
+  /** Cuándo y por qué la canceló el paciente desde el link. */
+  cancelledAt?: Date;
+  cancellationReason?: CancellationReason;
 }
 
 export interface NewAppointmentInput {

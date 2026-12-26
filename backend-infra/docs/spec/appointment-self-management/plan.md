@@ -52,13 +52,38 @@ El handler lee el token del cuerpo, responde con `cache-control: no-store` y,
 si algo falla, registra sólo el nombre del error: ni el token ni datos del
 paciente.
 
+## Cancelar
+
+`CancelManagedAppointmentUseCase`, en `POST /api/booking/manage/cancel`:
+1. Abre el link (`ManagedAppointments.open`); si no sirve, 404.
+2. Valida el cuerpo: `reason` de la lista (`domain/cancellation.ts`, con los
+   textos del api de Railway) y `expectedScheduledAt` opcional
+   (`managed-wall-time.schema.ts`, que usará también reprogramar). Si no, 400.
+3. Si la cita ya no está activa o su hora no es la esperada, 409
+   `APPOINTMENT_CHANGED`. Si faltan menos de 12 horas, 409
+   `CANCEL_NOT_ALLOWED`.
+4. Una transacción:
+   - `Update` de la cita a `CANCELLED`, con `CancelledAt` y
+     `CancellationReason`, con la condición de que siga `PENDING` o
+     `CONFIRMED` y a la misma hora de pared;
+   - `Delete` del horario tomado (`SLOT#…`), sólo si es de esta cita.
+   Si falla una condición o choca con otra escritura, 409
+   `APPOINTMENT_CHANGED`. Un pedido doble, como el segundo clic, también.
+5. Responde la vista de la cita cancelada. La reserva sigue contando en el mes:
+   no se toca `BOOKINGS#…`.
+
+Los correos van en la parte siguiente (4b), para que cada PR quede en unas 400
+líneas. Hasta entonces cancelar no avisa a nadie, pero platform todavía no usa
+la ruta.
+
 ## Infraestructura
 
 | Lambda | Tabla |
 |---|---|
 | `GetManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*` |
+| `CancelManagedAppointmentFunction` | `GetItem` en los mismos; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*` |
 
-Ruta pública con la clave de platform: `POST api/booking/manage`.
+Rutas públicas con la clave de platform: `POST api/booking/manage` y `POST api/booking/manage/cancel`, detrás del límite por IP de WAF.
 
 `ReserveAppointmentFunction` no cambia de permisos: el hash va en el mismo
 `PutItem` de la cita.
@@ -72,6 +97,7 @@ platform pasan a ser la 4, la 5 y la 6.
 2. El link: el token al reservar, «Gestionar mi cita» en el correo, «ver» y
    la spec de correcciones.
 3. El límite por IP de las rutas del link, con AWS WAF.
-4. Cancelar, con sus correos.
+4. Cancelar: 4a la ruta y la transacción, 4b los correos al paciente y al
+   médico.
 5. Reprogramar, los horarios y sus correos.
 6. Platform.
