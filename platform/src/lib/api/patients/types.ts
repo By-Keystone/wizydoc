@@ -21,6 +21,29 @@ export type PatientMetrics = {
   nextAppointmentAt: string | null;
 };
 
+/** De dónde son los pacientes de una página: una sede o una organización. */
+export type PatientScope = "CLINIC" | "ORGANIZATION";
+
+/**
+ * Lo que manda el formulario de la ficha; los datos de salud, sólo si los
+ * pintó. La action lo asigna desde su schema: si no coinciden, no compila.
+ */
+export type PatientRecordChange = {
+  name: string;
+  lastName: string;
+  phone: string;
+  email: string;
+  birthDate: string | null;
+  sex: string | null;
+  emergencyContact: string | null;
+  insurer: string | null;
+  bloodType?: string | null;
+  allergies?: string[];
+  background?: string | null;
+  medications?: string | null;
+  allergiesReviewed?: boolean;
+};
+
 export const SEARCH_MIN_CHARACTERS = 2;
 export const SEARCH_MAX_CHARACTERS = 80;
 

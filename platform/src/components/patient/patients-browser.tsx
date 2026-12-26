@@ -11,6 +11,7 @@ import {
   listPatientsAction,
 } from "@/lib/actions/patient/list-patients.action";
 import {
+  type PatientScope,
   type PatientsPage,
   SEARCH_MAX_CHARACTERS,
   SEARCH_MIN_CHARACTERS,
@@ -21,6 +22,8 @@ import { cn } from "@/lib/utils";
 import { PatientsTable } from "./patients-table";
 
 interface Props {
+  /** El de la página: elige las rutas de la sede o de la organización. */
+  scope: PatientScope;
   resourceId: string;
   patientsPath: string;
   resourceType: UserMembership["resourceType"];
@@ -55,6 +58,7 @@ function foundMessage({ patients, hasMore }: PatientsPage) {
 }
 
 export function PatientsBrowser({
+  scope,
   resourceId,
   patientsPath,
   resourceType,
@@ -127,7 +131,11 @@ export function PatientsBrowser({
     setPhase("searching");
     setAnnouncement("");
 
-    const searchResponse = await requestPatients({ resourceId, search });
+    const searchResponse = await requestPatients({
+      scope,
+      resourceId,
+      search,
+    });
 
     if (request !== latestRequest.current) return;
 
@@ -194,6 +202,7 @@ export function PatientsBrowser({
     const request = latestRequest.current;
 
     const nextPageResponse = await requestPatients({
+      scope,
       resourceId,
       search: searchedTerm ?? undefined,
       from: page.nextFrom,

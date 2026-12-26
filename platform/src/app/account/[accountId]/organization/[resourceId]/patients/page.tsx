@@ -12,6 +12,7 @@ export default async function PatientsPage({ params }: Props) {
 
   return (
     <PatientsView
+      scope="ORGANIZATION"
       resourceId={resourceId}
       patientsPath={`/account/${accountId}/organization/${resourceId}/patients`}
       scopeDescription="Pacientes de todas las sedes."

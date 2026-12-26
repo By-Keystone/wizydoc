@@ -1,12 +1,21 @@
 "use server";
 
-import { doFetchJson } from "@/lib/api/fetch";
 import { tags } from "@/lib/api/patients";
+import { patientsClient } from "@/lib/api/patients/client";
+import type {
+  PatientRecordChange,
+  PatientScope,
+} from "@/lib/api/patients/types";
 import { toActionState } from "@/lib/actions/to-action-state";
 import type { ActionState } from "@/lib/actions/types";
 import { getSession } from "@/lib/auth/session";
+import { isServerlessBackend } from "@/lib/backend";
+import { ApiError } from "@/lib/api/errors";
 import { revalidateTag } from "next/cache";
 import z, { treeifyError } from "zod";
+import { patientIdSchema, patientScopeSchema } from "./request-schemas";
+
+const UNAUTHORIZED = 401;
 
 const optionalText = z.string().nullable();
 
@@ -39,13 +48,28 @@ const orNull = (value: FormDataEntryValue | null) => {
 };
 
 export async function updatePatientRecordAction(
+  scope: PatientScope,
   resourceId: string,
   patientId: string,
   _prevState: ActionState<UpdatePatientRecordFields>,
   data: FormData,
 ): Promise<ActionState<UpdatePatientRecordFields>> {
-  const session = await getSession();
-  if (!session) return { status: "auth-expired" };
+  // Con `serverless` la sesión la comprueba el backend: sin ella, 401.
+  if (!isServerlessBackend() && !(await getSession())) {
+    return { status: "auth-expired" };
+  }
+
+  // El alcance y los ids llegan del navegador, como argumentos de la action.
+  const target = z
+    .object({
+      scope: patientScopeSchema,
+      resourceId: patientIdSchema,
+      patientId: patientIdSchema,
+    })
+    .safeParse({ scope, resourceId, patientId });
+  if (!target.success) {
+    return { status: "error", message: "Revisa los datos del formulario" };
+  }
 
   const fields: Record<string, unknown> = {
     name: data.get("name"),
@@ -79,18 +103,23 @@ export async function updatePatientRecordAction(
   }
 
   try {
-    await doFetchJson(
-      `/patients/in/${encodeURIComponent(resourceId)}/${encodeURIComponent(patientId)}`,
-      {
-        method: "PATCH",
-        body: JSON.stringify(parsed.data),
-      },
+    const change: PatientRecordChange = parsed.data;
+    await patientsClient().updatePatient(
+      target.data.scope,
+      target.data.resourceId,
+      target.data.patientId,
+      change,
     );
 
-    revalidateTag(tags.patient(patientId));
+    // Sólo Railway cachea la ficha; con `serverless` no hay etiqueta (D-6 de
+    // docs/features/pacientes-serverless/plan.md).
+    if (!isServerlessBackend()) revalidateTag(tags.patient(patientId));
 
     return { status: "success", message: "Ficha actualizada" };
   } catch (error) {
+    if (error instanceof ApiError && error.status === UNAUTHORIZED) {
+      return { status: "auth-expired" };
+    }
     return toActionState(error);
   }
 }

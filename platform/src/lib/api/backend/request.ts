@@ -18,7 +18,7 @@ export function forwardedHeaders(incoming: Headers): Record<string, string> {
 }
 
 export interface BackendRequestInit {
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "PATCH";
   body?: object;
   headers?: Record<string, string>;
 }
