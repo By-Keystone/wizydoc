@@ -35,3 +35,17 @@ export const rescheduleBlockedBy = (
   if (appointment.rescheduleCount >= MAX_RESCHEDULES) return "LIMIT";
   return null;
 };
+
+/** Un horario nuevo tiene que empezar a 12 horas o más. */
+export const isNewSlotFarEnough = (start: Date, now: Date): boolean =>
+  isAtLeastNoticeAway(start, now);
+
+/**
+ * Por qué no se puede reprogramar, o `null`: una cita que ya no está activa
+ * cambió desde que el paciente la vio; si no, el plazo o el límite.
+ */
+export const rescheduleConflictOf = (
+  appointment: Timing,
+  now: Date,
+): "CHANGED" | RescheduleBlock | null =>
+  isActive(appointment) ? rescheduleBlockedBy(appointment, now) : "CHANGED";

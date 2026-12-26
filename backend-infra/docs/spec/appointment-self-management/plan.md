@@ -88,14 +88,36 @@ por su nombre.
   panel. Sin datos del paciente. El correo y el nombre del médico salen de su
   `USER#` (`DynamoDBOwnerContacts.findUser`, con su prueba de contrato).
 
+## Los horarios para reprogramar (5a)
+
+`GetRescheduleSlotsUseCase`, con dos rutas y una Lambda cada una:
+- **`POST /api/booking/manage/slots`** (`{token, from, to}`): abre el link,
+  pide los horarios del mismo médico en la sede a `GetDoctorSlotsUseCase`, el
+  mismo del portal (rango, días libres y citas que ocupan), y quita los que
+  empiezan a menos de 12 horas. Un rango inválido responde 400 con el mensaje
+  del portal, antes de mirar el estado, como el api de Railway.
+- **`POST /api/booking/manage/has-slots`** (`{token}`): si queda algún horario
+  a 12 horas o más desde hoy hasta los 366 días del portal. Lee el horario
+  del médico una vez y, si no tiene, responde `false` sin consultar citas.
+  Después consulta las citas que ocupan de a 31 días, lo más que acepta una
+  consulta, y para en el primer horario libre: en el peor caso, 12 consultas.
+- Las dos miran el rango y el estado de la cita antes de leer horarios: un
+  link que ya no reprograma no cuesta lecturas.
+- Las dos responden 409 si no se puede reprogramar (`rescheduleConflictOf`):
+  `APPOINTMENT_CHANGED` si la cita ya no está activa, y
+  `RESCHEDULE_NOT_ALLOWED` a menos de 12 horas o si ya se reprogramó, con los
+  mensajes de Railway. `rescheduleConflictResponse` lo usará también
+  reprogramar.
+
 ## Infraestructura
 
 | Lambda | Tabla |
 |---|---|
 | `GetManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*` |
+| `GetRescheduleSlotsFunction`, `HasRescheduleSlotsFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`, como el portal |
 | `CancelManagedAppointmentFunction` | `GetItem` en los mismos, sin la ficha; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*`; SES con sus dos plantillas |
 
-Rutas públicas con la clave de platform: `POST api/booking/manage` y `POST api/booking/manage/cancel`, detrás del límite por IP de WAF.
+Rutas públicas con la clave de platform, detrás del límite por IP de WAF: `POST api/booking/manage`, `manage/cancel`, `manage/slots` y `manage/has-slots`.
 
 `ReserveAppointmentFunction` no cambia de permisos: el hash va en el mismo
 `PutItem` de la cita.
@@ -111,5 +133,6 @@ platform pasan a ser la 4, la 5 y la 6.
 3. El límite por IP de las rutas del link, con AWS WAF.
 4. Cancelar: 4a la ruta y la transacción, 4b los correos al paciente y al
    médico.
-5. Reprogramar, los horarios y sus correos.
+5. Reprogramar: 5a los horarios, 5b la ruta y la transacción, 5c los
+   correos.
 6. Platform.

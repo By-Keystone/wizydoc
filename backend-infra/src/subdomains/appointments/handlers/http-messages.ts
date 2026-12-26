@@ -29,3 +29,7 @@ export const LESS_THAN_NOTICE =
 export const APPOINTMENT_CHANGED =
   "Tu cita cambió mientras elegías. Alguien canceló o reprogramó esta cita desde otra pestaña o dispositivo. Recarga para ver cómo quedó.";
 export const CANCEL_FAILED = "No pudimos cancelar tu cita. Intenta de nuevo.";
+export const ALREADY_RESCHEDULED =
+  "Esta cita ya se reprogramó una vez y no se puede volver a reprogramar. Si necesitas otro horario, cancélala y reserva de nuevo.";
+export const RESCHEDULE_SLOTS_FAILED =
+  "No pudimos cargar los horarios. Intenta de nuevo.";

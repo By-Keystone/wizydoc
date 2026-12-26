@@ -58,6 +58,11 @@ const BOOKING_PORTAL_READ_ACCESS: TableAccess = {
 const GET_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
 };
+// Los horarios para reprogramar desde el link: la cita y su plan, más lo que
+// lee el portal para los horarios del médico.
+const RESCHEDULE_SLOTS_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["APPOINTMENT#*", "ACCOUNT#*", "CLINIC#*", "USER#*"],
+};
 // Cancelar desde el link: lo que lee «ver», con el médico para su aviso, y la
 // transacción que cancela la cita y libera su horario. Sin la ficha: el aviso
 // al paciente va al correo guardado en la cita.
@@ -563,6 +568,38 @@ export class BackendStack extends Stack {
       database.table,
       GET_MANAGED_APPOINTMENT_ACCESS,
     );
+
+    // Los horarios para reprogramar y si queda alguno: sólo leen.
+    for (const [functionName, handlerName, routePath, description] of [
+      [
+        "GetRescheduleSlotsFunction",
+        "get-reschedule-slots",
+        "api/booking/manage/slots",
+        "Returns the free slots to reschedule an appointment from its link.",
+      ],
+      [
+        "HasRescheduleSlotsFunction",
+        "has-reschedule-slots",
+        "api/booking/manage/has-slots",
+        "Tells whether the doctor has a free slot to reschedule an appointment from its link.",
+      ],
+    ] as const) {
+      const slotsFunction = this.subdomainFunction(
+        "appointments",
+        functionName,
+        handlerName,
+        description,
+        { TABLE_NAME: database.table.tableName },
+      );
+      apiGateway.api.root
+        .resourceForPath(routePath)
+        .addMethod("POST", new apigateway.LambdaIntegration(slotsFunction));
+      grantTableAccess(slotsFunction, database.table, RESCHEDULE_SLOTS_ACCESS);
+      // Del índice, sólo las citas de las sedes, como el portal.
+      grantIndexQuery(slotsFunction, database.table, ORGANIZATION_INDEX, [
+        "CLINIC#*",
+      ]);
+    }
 
     const cancelManagedAppointmentFunction = this.subdomainFunction(
       "appointments",
