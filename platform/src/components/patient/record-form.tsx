@@ -12,11 +12,12 @@ import {
   type UpdatePatientRecordFields,
 } from "@/lib/actions/patient/update-patient-record.action";
 import { fieldError } from "@/lib/actions/types";
-import type { PatientRecord } from "@/lib/api/patients/types";
+import type { PatientRecord, PatientScope } from "@/lib/api/patients/types";
 import { AllergiesInput } from "./allergies-input";
 import { EMPTY, formatDocument } from "./format";
 
 interface Props {
+  scope: PatientScope;
   resourceId: string;
   patient: PatientRecord;
 }
@@ -56,7 +57,7 @@ function ReadOnlyField({
   );
 }
 
-export function RecordForm({ resourceId, patient }: Props) {
+export function RecordForm({ scope, resourceId, patient }: Props) {
   const router = useRouter();
   const { membership } = useApp();
   // Ocultar el campo es cosmético: el api decide con el rol de la membership de `resourceId`.
@@ -72,6 +73,7 @@ export function RecordForm({ resourceId, patient }: Props) {
     useFormAction<UpdatePatientRecordFields>(
       (formData) =>
         updatePatientRecordAction(
+          scope,
           resourceId,
           patient.id,
           { status: "idle" },

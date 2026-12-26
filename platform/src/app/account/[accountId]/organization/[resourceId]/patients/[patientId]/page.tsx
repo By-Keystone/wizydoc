@@ -12,6 +12,7 @@ export default async function OrganizationPatientDetailPage({ params }: Props) {
 
   return (
     <PatientDetailView
+      scope="ORGANIZATION"
       resourceId={resourceId}
       patientId={patientId}
       patientsPath={`/account/${accountId}/organization/${resourceId}/patients`}

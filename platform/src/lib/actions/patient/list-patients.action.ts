@@ -2,18 +2,22 @@
 
 import { toActionState } from "@/lib/actions/to-action-state";
 import type { DataActionState } from "@/lib/actions/types";
-import { isPlanFeatureError } from "@/lib/api/errors";
-import { patientsApi } from "@/lib/api/patients";
+import { ApiError, isPlanFeatureError } from "@/lib/api/errors";
+import { patientsClient } from "@/lib/api/patients/client";
 import {
   type PatientsPage,
   SEARCH_MAX_CHARACTERS,
 } from "@/lib/api/patients/types";
 import z from "zod";
+import { patientIdSchema, patientScopeSchema } from "./request-schemas";
+
+const UNAUTHORIZED = 401;
 
 const listPatientsSchema = z.object({
-  resourceId: z.uuid(),
+  scope: patientScopeSchema,
+  resourceId: patientIdSchema,
   search: z.string().max(SEARCH_MAX_CHARACTERS).optional(),
-  from: z.uuid().optional(),
+  from: patientIdSchema.optional(),
 });
 
 export type ListPatientsResult =
@@ -29,16 +33,21 @@ export async function listPatientsAction(
     return { status: "error", message: "Revisa los datos de la búsqueda" };
   }
 
-  const { resourceId, search, from } = parsed.data;
+  const { scope, resourceId, search, from } = parsed.data;
+  const patients = patientsClient();
 
   try {
     const page = search
-      ? await patientsApi.searchPatients({ resourceId, search, from })
-      : await patientsApi.getPatients({ resourceId, from });
+      ? await patients.searchPatients(scope, { resourceId, search, from })
+      : await patients.getPatients(scope, { resourceId, from });
 
     return { status: "success", data: page };
   } catch (error) {
     if (isPlanFeatureError(error)) return { status: "plan-required" };
+    // Con `serverless`, una sesión vencida es un 401 del backend.
+    if (error instanceof ApiError && error.status === UNAUTHORIZED) {
+      return { status: "auth-expired" };
+    }
 
     return toActionState(error);
   }

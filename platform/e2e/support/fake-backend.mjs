@@ -144,6 +144,14 @@ const addDaysTo = (date, days) => {
 // Inicio de la sede: con `medico` en el correo, el dueño entra a su sede como
 // médico sin `ADMIN`; con `tope`, su cuenta llegó al tope del mes.
 const isClinicDoctorOnly = (email) => email.includes("medico");
+// Con `asistente`, un miembro de la sede sin rol sanitario (`USER`).
+const isClinicAssistant = (email) => email.includes("asistente");
+const clinicOnlyRole = (email) =>
+  isClinicDoctorOnly(email)
+    ? "DOCTOR"
+    : isClinicAssistant(email)
+      ? "USER"
+      : null;
 const reachedCap = (email) => email.includes("tope");
 const BETA_PLAN_ONLY = "Durante la beta, todas las cuentas empiezan en Gratis.";
 
@@ -236,6 +244,130 @@ function rejectForced(response, status) {
     });
   }
   return sendJson(response, status, { message: "Internal server error" });
+}
+
+// Los pacientes de cada cuenta del falso backend: 25, para que haya una
+// segunda página (de a 20, como backend-infra), de la ficha más nueva a la
+// más antigua.
+const patientsByEmail = new Map();
+const PATIENTS_PER_PAGE = 20;
+const SEEDED_NAMES = [
+  ["Lucía", "Núñez"],
+  ["Ana", "Rojas"],
+  ["José", "Pérez"],
+];
+
+function patientsOf(email) {
+  if (!patientsByEmail.has(email)) {
+    const patients = Array.from({ length: 25 }, (_, index) => {
+      const n = 25 - index;
+      const [name, lastName] = SEEDED_NAMES[n - 1] ?? [
+        `Paciente${n}`,
+        "Torres",
+      ];
+      return {
+        id: `patient-${String(n).padStart(2, "0")}`,
+        name,
+        lastName,
+        email: `paciente${n}@example.com`,
+        phone: `+51 987 654 ${String(n).padStart(3, "0")}`,
+        documentType: "DNI",
+        documentNumber: `4000${String(n).padStart(4, "0")}`,
+        birthDate: "1990-05-04",
+        sex: null,
+        emergencyContact: null,
+        insurer: null,
+        bloodType: null,
+        allergies: [],
+        background: null,
+        medications: null,
+        allergiesReviewedAt: null,
+        updatedAt: "2026-11-02T14:00:00.000Z",
+        updatedBy: null,
+      };
+    });
+    patientsByEmail.set(email, patients);
+  }
+  return patientsByEmail.get(email);
+}
+
+const normalized = (text) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
+
+function matchesPatient(patient, term) {
+  const digits = term.replace(/\D/g, "");
+  const words = normalized(
+    `${patient.name} ${patient.lastName} ${patient.documentNumber}`,
+  );
+  return (
+    term.split(" ").every((word) => words.includes(word)) ||
+    (digits.length >= 2 &&
+      digits === term.replaceAll(" ", "") &&
+      (patient.phone.replace(/\D/g, "").includes(digits) ||
+        patient.documentNumber.includes(digits)))
+  );
+}
+
+const PATIENT_METRICS = {
+  totalAppointments: 2,
+  completedCount: 1,
+  noShowCount: 0,
+  firstVisitAt: "2026-10-01T15:00:00.000Z",
+  lastVisitAt: "2026-10-01T15:00:00.000Z",
+  nextAppointmentAt: "2027-01-12T15:00:00.000Z",
+};
+
+function patientsPage(patients, from) {
+  const start = from ? patients.findIndex(({ id }) => id === from) + 1 : 0;
+  const page = patients.slice(start, start + PATIENTS_PER_PAGE);
+  const hasMore = start + PATIENTS_PER_PAGE < patients.length;
+  return {
+    data: page.map((patient) => ({
+      id: patient.id,
+      name: patient.name,
+      lastName: patient.lastName,
+      email: patient.email,
+      phone: patient.phone,
+      documentType: patient.documentType,
+      documentNumber: patient.documentNumber,
+      birthDate: patient.birthDate,
+      ...PATIENT_METRICS,
+    })),
+    hasMore,
+    nextFrom: hasMore ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
+function patientDetail(patient) {
+  return {
+    patient: { ...patient },
+    history: [
+      {
+        id: "appointment-2",
+        scheduledAt: "2027-01-12T15:00:00.000Z",
+        status: "PENDING",
+        specialty: "Pediatría",
+        durationMinutes: 30,
+        clinicName: ONBOARDING_CLINIC_NAME,
+        doctorName: "Dra. Ana Rojas",
+      },
+      {
+        id: "appointment-1",
+        scheduledAt: "2026-10-01T15:00:00.000Z",
+        status: "COMPLETED",
+        specialty: "Pediatría",
+        durationMinutes: 30,
+        clinicName: ONBOARDING_CLINIC_NAME,
+        doctorName: "Dra. Ana Rojas",
+      },
+    ],
+    metrics: PATIENT_METRICS,
+  };
 }
 
 const server = createServer(async (request, response) => {
@@ -619,16 +751,16 @@ const server = createServer(async (request, response) => {
             id: `org-${sessionEmail}`,
             name: ONBOARDING_ORGANIZATION_NAME,
             // Con `medico`, el médico invitado sólo a la sede.
-            role: isClinicDoctorOnly(sessionEmail) ? null : "ADMIN",
+            role: clinicOnlyRole(sessionEmail) ? null : "ADMIN",
             clinics: [
               {
                 id: `clinic-${sessionEmail}`,
                 name: ONBOARDING_CLINIC_NAME,
                 address: addressByEmail.get(sessionEmail) ?? "",
-                ...(isClinicDoctorOnly(sessionEmail)
-                  ? { role: "DOCTOR", accessVia: "DIRECT" }
+                ...(clinicOnlyRole(sessionEmail)
+                  ? { role: clinicOnlyRole(sessionEmail), accessVia: "DIRECT" }
                   : { role: "ADMIN", accessVia: "INHERITED_FROM_ORG" }),
-                attends: true,
+                attends: !isClinicAssistant(sessionEmail),
               },
             ],
           },
@@ -853,6 +985,103 @@ const server = createServer(async (request, response) => {
       specialties: specialtiesByEmail.get(sessionEmail) ?? [],
       canEdit,
     });
+  }
+
+  // Los pacientes (docs/features/pacientes-serverless/plan.md, D-7): la sede y
+  // la organización del onboarding ven los mismos, sembrados la primera vez.
+  // Con `gratis` en el correo, todas las rutas responden 402.
+  const patientsPath =
+    /^\/api\/(clinics|organizations)\/([^/]+)\/patients(?:\/([^/]+))?$/.exec(
+      url.pathname,
+    );
+  if (patientsPath) {
+    const body = request.method === "GET" ? undefined : await readBody(request);
+    requests.push({ path: url.pathname, email: sessionEmail ?? "", body });
+    if (!sessionEmail) {
+      return sendJson(response, 401, { message: SESSION_EXPIRED_MESSAGE });
+    }
+    const [, kind, resourceId, rest] = patientsPath;
+    const ownResource =
+      kind === "clinics" ? `clinic-${sessionEmail}` : `org-${sessionEmail}`;
+    const notFound = () =>
+      sendJson(response, 404, { message: "No encontramos lo que buscas." });
+    if (decodeURIComponent(resourceId) !== ownResource) return notFound();
+    if (kind === "organizations" && clinicOnlyRole(sessionEmail)) {
+      return notFound();
+    }
+    if (sessionEmail.includes("gratis")) {
+      return sendJson(response, 402, {
+        message: "Tu plan no incluye la ficha del paciente.",
+      });
+    }
+    const patients = patientsOf(sessionEmail);
+    if (request.method === "GET" && rest === undefined) {
+      return sendJson(
+        response,
+        200,
+        patientsPage(patients, url.searchParams.get("from")),
+      );
+    }
+    if (request.method === "POST" && rest === "search") {
+      const term = normalized(String(body?.search ?? ""));
+      if (term.replaceAll(" ", "").length < 2) {
+        return sendJson(response, 400, {
+          message: "Escribe al menos 2 letras o números",
+        });
+      }
+      return sendJson(
+        response,
+        200,
+        patientsPage(
+          patients.filter((patient) => matchesPatient(patient, term)),
+          body?.from ?? null,
+        ),
+      );
+    }
+    const patient = patients.find(
+      ({ id }) => id === decodeURIComponent(rest ?? ""),
+    );
+    if (!patient) return notFound();
+    if (request.method === "GET") {
+      return sendJson(response, 200, { data: patientDetail(patient) });
+    }
+    if (request.method === "PATCH") {
+      // El 403 y el 400 son los de backend-infra; el formulario no llega a
+      // ellos (no manda datos de salud sin permiso y valida el correo), pero
+      // quedan para que el falso backend responda como el de verdad.
+      const health = [
+        "bloodType",
+        "allergies",
+        "background",
+        "medications",
+        "allergiesReviewed",
+      ];
+      if (
+        isClinicAssistant(sessionEmail) &&
+        health.some((field) => body?.[field] !== undefined)
+      ) {
+        return sendJson(response, 403, {
+          message: "Solo el personal sanitario puede editar los datos de salud",
+        });
+      }
+      if (body?.email !== undefined && !String(body.email).includes("@")) {
+        return sendJson(response, 400, { message: "Escribe un correo válido" });
+      }
+      const {
+        allergiesReviewed,
+        documentNumber: _document,
+        ...fields
+      } = body ?? {};
+      Object.assign(patient, fields);
+      if (allergiesReviewed || (fields.allergies?.length ?? 0) > 0) {
+        patient.allergiesReviewedAt ??= new Date().toISOString();
+      } else if (allergiesReviewed === false) {
+        patient.allergiesReviewedAt = null;
+      }
+      patient.updatedAt = new Date().toISOString();
+      response.writeHead(204);
+      return response.end();
+    }
   }
 
   // Inicio de la sede (docs/features/inicio-sede-citas-metricas): las citas

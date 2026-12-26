@@ -1,5 +1,11 @@
+import { pathSegment } from "../backend/segment";
 import { doFetchJson } from "../fetch";
-import type { PatientDetail, PatientListEntry, PatientsPage } from "./types";
+import type {
+  PatientDetail,
+  PatientListEntry,
+  PatientRecordChange,
+  PatientsPage,
+} from "./types";
 
 export const tags = {
   patient: (patientId: string) => `patient-${patientId}`,
@@ -21,7 +27,7 @@ interface PatientsResponse {
 }
 
 const patientsPath = (resourceId: string) =>
-  `/patients/in/${encodeURIComponent(resourceId)}`;
+  `/patients/in/${pathSegment(resourceId)}`;
 
 const toPage = ({
   data,
@@ -63,10 +69,21 @@ export const patientsApi = {
     patientId: string,
   ): Promise<PatientDetail> => {
     const { data } = await doFetchJson<{ data: PatientDetail }>(
-      `${patientsPath(resourceId)}/${encodeURIComponent(patientId)}`,
+      `${patientsPath(resourceId)}/${pathSegment(patientId)}`,
       { method: "GET", next: { tags: [tags.patient(patientId)] } },
     );
 
     return data;
+  },
+
+  updatePatient: async (
+    resourceId: string,
+    patientId: string,
+    change: PatientRecordChange,
+  ) => {
+    await doFetchJson(`${patientsPath(resourceId)}/${pathSegment(patientId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(change),
+    });
   },
 };

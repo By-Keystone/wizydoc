@@ -2,25 +2,31 @@ import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { PlanFeatureNotice } from "@/components/common/plan-feature-notice";
 import { isPlanFeatureError } from "@/lib/api/errors";
-import { patientsApi } from "@/lib/api/patients";
-import type { PatientDetail } from "@/lib/api/patients/types";
+import { patientsClient } from "@/lib/api/patients/client";
+import type { PatientDetail, PatientScope } from "@/lib/api/patients/types";
 import { AppointmentHistory } from "./appointment-history";
 import { PatientHeader } from "./patient-header";
 import { PatientTabs } from "./patient-tabs";
 import { RecordForm } from "./record-form";
 
 interface Props {
+  scope: PatientScope;
   resourceId: string;
   patientId: string;
   patientsPath: string;
 }
 
 async function loadPatientDetail(
+  scope: PatientScope,
   resourceId: string,
   patientId: string,
 ): Promise<PatientDetail | null> {
   try {
-    return await patientsApi.getPatientDetail(resourceId, patientId);
+    return await patientsClient().getPatientDetail(
+      scope,
+      resourceId,
+      patientId,
+    );
   } catch (error) {
     if (isPlanFeatureError(error)) return null;
     throw error;
@@ -28,11 +34,12 @@ async function loadPatientDetail(
 }
 
 export async function PatientDetailView({
+  scope,
   resourceId,
   patientId,
   patientsPath,
 }: Props) {
-  const detail = await loadPatientDetail(resourceId, patientId);
+  const detail = await loadPatientDetail(scope, resourceId, patientId);
 
   const backLink = (
     <Link
@@ -63,7 +70,9 @@ export async function PatientDetailView({
 
       <PatientTabs
         history={<AppointmentHistory history={history} metrics={metrics} />}
-        record={<RecordForm resourceId={resourceId} patient={patient} />}
+        record={
+          <RecordForm scope={scope} resourceId={resourceId} patient={patient} />
+        }
       />
     </div>
   );
