@@ -1,0 +1,16 @@
+Hola:
+
+Tu cita se reprogramó. Estos son los detalles de tu nueva cita:
+
+Fecha y hora: {{scheduledAt}}
+Duración: {{durationMinutes}} minutos
+Especialidad: {{specialty}}
+{{#if doctorName}}Profesional: {{doctorName}}
+{{/if}}Sede: {{clinicName}}
+Dirección: {{clinicAddress}}
+
+Te recomendamos llegar unos minutos antes de la hora indicada.
+
+Gestionar mi cita: {{manageUrl}}
+
+Es el mismo enlace de antes. Ya reprogramaste esta cita una vez: desde el enlace solo puedes cancelarla, hasta 12 horas antes. No compartas este enlace: da acceso a tu cita.

@@ -5,9 +5,9 @@ import { ManagedAppointmentViews } from "../../../src/subdomains/appointments/ap
 import { ManagedAppointments } from "../../../src/subdomains/appointments/application/managed-appointment";
 import type {
   DoctorCancellationNotice,
-  ICancellationEmails,
+  ISelfManagementEmails,
   PatientCancellationNotice,
-} from "../../../src/subdomains/appointments/application/ports/cancellation-emails.port";
+} from "../../../src/subdomains/appointments/application/ports/self-management-emails.port";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import {
   accessTokenOf,
@@ -35,7 +35,9 @@ const NOW = new Date("2026-12-14T15:10:00.000Z");
 const LATE = new Date("2026-12-21T02:30:00.000Z");
 const SLOT = `${SEDE}#${ANA}#2026-12-21T09:00`;
 
-class RecordingCancellationEmails implements ICancellationEmails {
+class RecordingCancellationEmails
+  implements Pick<ISelfManagementEmails, "sendToPatient" | "sendToDoctor">
+{
   readonly patients: PatientCancellationNotice[] = [];
   readonly doctors: DoctorCancellationNotice[] = [];
   failPatient = false;

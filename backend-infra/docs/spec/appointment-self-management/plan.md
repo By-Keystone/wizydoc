@@ -141,7 +141,22 @@ Railway:
 6. Responde la vista de la cita movida. `BookingMonth` y `BOOKINGS#…` no se
    tocan: reprogramar no cuenta otra vez en el tope.
 
-Los correos van en 5c.
+### Los avisos de la reprogramación (5c)
+
+Después de la transacción, dos correos de SES, cada uno por su lado, como al
+cancelar (`sendNotices` en `self-management-notices.ts`, que usan los dos):
+- **Al paciente** (`appointment-rescheduled-patient`, «Tu cita se ha
+  reprogramado para el 22/12 a las 10:30»): la cita nueva, con sede,
+  dirección, médico y duración, y el mismo link. Al correo de la reserva y sin
+  nombre ([spec](../manage-link-contact-email/spec.md)).
+- **Al médico** (`appointment-rescheduled-doctor`, «Tu paciente ha
+  reprogramado la cita en <sede>»): antes y ahora, y la cita nueva, con el
+  link a su panel. Sin datos del paciente. Sin el bloque de «médico anterior»
+  de Railway: el cambio de médico está fuera de alcance.
+
+El adaptador de SES (`SesSelfManagementEmails`) sirve a cancelar y a
+reprogramar; cada Lambda le pasa sólo sus plantillas, que son las únicas que
+puede usar.
 
 ## Infraestructura
 
@@ -149,7 +164,7 @@ Los correos van en 5c.
 |---|---|
 | `GetManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*` |
 | `GetRescheduleSlotsFunction`, `HasRescheduleSlotsFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`, como el portal |
-| `RescheduleManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` y `PutItem` en `SLOT#*` |
+| `RescheduleManagedAppointmentFunction` | `GetItem` en `APPOINTMENT#*`, `ACCOUNT#*`, `CLINIC#*`, `USER#*`; GSI1 sólo en `CLINIC#*`; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` y `PutItem` en `SLOT#*`; SES con sus dos plantillas |
 | `CancelManagedAppointmentFunction` | `GetItem` en los mismos, sin la ficha; `UpdateItem` en `APPOINTMENT#*`; `DeleteItem` en `SLOT#*`; SES con sus dos plantillas |
 
 Rutas públicas con la clave de platform, detrás del límite por IP de WAF: `POST api/booking/manage`, `manage/cancel`, `manage/slots`, `manage/has-slots` y `manage/reschedule`.

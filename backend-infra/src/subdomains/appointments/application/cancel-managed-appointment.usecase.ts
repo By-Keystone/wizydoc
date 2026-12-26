@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { formatClinicDateTime } from "../../../clinic-time";
-import { errorName } from "../../../errors";
 import type { Appointment } from "../domain/appointment.entity";
 import {
   CANCELLATION_REASON_LABELS,
@@ -14,9 +13,10 @@ import type {
   ManagedAppointmentViews,
 } from "./get-managed-appointment.usecase";
 import type { ManagedAppointments } from "./managed-appointment";
+import { NoticeSkipped, sendNotices } from "./self-management-notices";
 import { managedWallTimeSchema } from "./managed-wall-time.schema";
 import type { IBookingDirectory } from "./ports/booking-directory.port";
-import type { ICancellationEmails } from "./ports/cancellation-emails.port";
+import type { ISelfManagementEmails } from "./ports/self-management-emails.port";
 import type { IOwnerContacts } from "./ports/owner-contacts.port";
 
 export const cancelManagedAppointmentSchema = z.object({
@@ -40,7 +40,7 @@ export interface CancelManagedAppointmentDependencies {
   appointments: Pick<IAppointments, "cancel">;
   directory: Pick<IBookingDirectory, "findClinic">;
   contacts: Pick<IOwnerContacts, "findUser">;
-  emails: ICancellationEmails;
+  emails: Pick<ISelfManagementEmails, "sendToPatient" | "sendToDoctor">;
   now?: () => Date;
 }
 
@@ -98,39 +98,15 @@ export class CancelManagedAppointmentUseCase {
     return view ? { kind: "cancelled", view } : { kind: "unavailable" };
   }
 
-  /**
-   * Cada aviso por su lado: si falla el del paciente, el médico igual se
-   * entera. La cita ya quedó cancelada, así que un error aquí no cambia la
-   * respuesta; sólo se registra cuál falló y el nombre del error.
-   */
-  private async notify(
+  private notify(
     appointment: Appointment,
     reason: CancellationReason,
     accessToken: string,
   ) {
-    const notices = [
-      ["paciente", this.notifyPatient(appointment, accessToken)],
-      ["médico", this.notifyDoctor(appointment, reason)],
-    ] as const;
-    const deliveries = await Promise.allSettled(
-      notices.map(([, sent]) => sent),
-    );
-    deliveries.forEach((delivery, index) => {
-      if (delivery.status === "rejected") {
-        console.error(
-          "[cancel-managed-appointment] falló el aviso:",
-          notices[index][0],
-          errorName(delivery.reason),
-          { appointmentId: appointment.id },
-        );
-      }
-    });
-  }
-
-  private skipped(appointment: Appointment, notice: string, missing: string) {
-    console.error("[cancel-managed-appointment] sin aviso:", notice, missing, {
-      appointmentId: appointment.id,
-    });
+    return sendNotices("cancel-managed-appointment", appointment.id, [
+      ["paciente", () => this.notifyPatient(appointment, accessToken)],
+      ["médico", () => this.notifyDoctor(appointment, reason)],
+    ]);
   }
 
   // Al correo que se escribió al reservar, que ya recibió este link en la
@@ -138,8 +114,7 @@ export class CancelManagedAppointmentUseCase {
   // documento (docs/spec/manage-link-contact-email).
   private async notifyPatient(appointment: Appointment, accessToken: string) {
     if (!appointment.contactEmail) {
-      this.skipped(appointment, "paciente", "falta el correo de la reserva");
-      return;
+      throw new NoticeSkipped("falta el correo de la reserva");
     }
     await this.deps.emails.sendToPatient({
       to: appointment.contactEmail,
@@ -155,14 +130,8 @@ export class CancelManagedAppointmentUseCase {
       this.deps.contacts.findUser(appointment.doctorUserId),
       this.deps.directory.findClinic(appointment.clinicId),
     ]);
-    if (!doctor || !clinic) {
-      this.skipped(
-        appointment,
-        "médico",
-        doctor ? "falta la sede" : "falta el médico",
-      );
-      return;
-    }
+    if (!doctor) throw new NoticeSkipped("falta el médico");
+    if (!clinic) throw new NoticeSkipped("falta la sede");
     await this.deps.emails.sendToDoctor({
       to: doctor.email,
       doctorName: doctor.givenName,
