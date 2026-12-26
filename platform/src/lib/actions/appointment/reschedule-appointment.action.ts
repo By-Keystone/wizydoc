@@ -2,7 +2,7 @@
 
 import { toActionState } from "@/lib/actions/to-action-state";
 import type { DataActionState } from "@/lib/actions/types";
-import { appointmentsApi } from "@/lib/api/appointments";
+import { manageApi } from "@/lib/api/appointments/manage";
 import type { AppointmentPortal } from "@/lib/api/appointments/types";
 
 export async function rescheduleAppointmentAction(
@@ -11,7 +11,7 @@ export async function rescheduleAppointmentAction(
   expectedScheduledAt: string,
 ): Promise<DataActionState<AppointmentPortal>> {
   try {
-    const data = await appointmentsApi.reschedule(
+    const data = await manageApi().reschedule(
       token,
       scheduledAt,
       expectedScheduledAt,

@@ -78,6 +78,30 @@ test("la cookie de avance es HttpOnly, de /register, Lax y vence a la hora", asy
   expect(cookie?.expires).toBeLessThan(before + ONE_HOUR_SECONDS + 60);
 });
 
+// Fuera del link de autogestión la IP llega completa: el registro la guarda
+// con la aceptación de los términos (docs/features/autogestion-serverless D-4).
+test.describe("con una IPv6 en X-Real-IP", () => {
+  const ipv6 = "2001:db8:1:2:aaaa:bbbb:cccc:dddd";
+  test.use({ extraHTTPHeaders: { "X-Real-IP": ipv6 } });
+
+  test("el registro reenvía la IPv6 completa, no su red /64", async ({
+    page,
+    request,
+  }) => {
+    const email = uniqueEmail("ipv6");
+
+    await page.goto("/register");
+    await emailField(page).fill(email);
+    await continueButton(page).click();
+    await expect
+      .poll(async () => (await requestsFor(request, email)).length)
+      .toBe(1);
+
+    const [recorded] = await requestsFor(request, email);
+    expect(recorded.realIp).toBe(ipv6);
+  });
+});
+
 test.describe("con la IP del cliente en X-Real-IP", () => {
   test.use({ extraHTTPHeaders: { "X-Real-IP": GATEWAY_FORWARDED_IP } });
 

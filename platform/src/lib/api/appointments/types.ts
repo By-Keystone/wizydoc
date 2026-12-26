@@ -31,10 +31,15 @@ export type RescheduleBlock = "DEADLINE" | "LIMIT";
 
 export type AppointmentPortal = {
   status: AppointmentStatus;
-  patientName: string;
+  /**
+   * `null` con el backend serverless: la ficha puede ser de otra persona con
+   * el mismo documento (backend-infra/docs/spec/manage-link-corrections).
+   */
+  patientName: string | null;
   specialty: string;
   doctorName: string;
-  doctorProfileId: string;
+  /** Sólo con el api de Railway; la vista no lo usa. */
+  doctorProfileId?: string;
   clinicId: string;
   clinicName: string;
   clinicAddress: string;

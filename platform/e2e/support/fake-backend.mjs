@@ -93,6 +93,54 @@ const TODAY_APPOINTMENTS = [
     doctor: { name: "Ana", lastName: "Dueña", displayName: "Dra. Dueña" },
   },
 ];
+// El link de autogestión (docs/features/autogestion-serverless/plan.md): las
+// citas que crean las pruebas con `/__appointment`, por token.
+const managedByToken = new Map();
+const MANAGE_SLOT_TIMES = ["09:00", "09:30", "10:00", "10:30"];
+const CANCELLATION_REASONS = [
+  "UNEXPECTED_EVENT",
+  "CANNOT_MAKE_IT",
+  "NO_LONGER_NEEDED",
+  "SEEN_ELSEWHERE",
+  "BOOKED_BY_MISTAKE",
+];
+const HOUR_MS = 3_600_000;
+// Las horas de pared de la sede son de Lima, sin horario de verano.
+const limaInstant = (date, time) => new Date(`${date}T${time}:00-05:00`);
+const hoursUntil = (date, time) =>
+  (limaInstant(date, time).getTime() - Date.now()) / HOUR_MS;
+const isActiveAppointment = ({ status }) =>
+  status === "PENDING" || status === "CONFIRMED";
+const rescheduleBlockOf = (appointment) => {
+  if (hoursUntil(appointment.date, appointment.time) < 12) return "DEADLINE";
+  return appointment.rescheduleCount >= 1 ? "LIMIT" : null;
+};
+const managedView = (appointment) => ({
+  status: appointment.status,
+  clinicId: appointment.clinicId,
+  specialty: "Pediatría",
+  doctorName: "Dra. Ana Rojas",
+  clinicName: ONBOARDING_CLINIC_NAME,
+  clinicAddress: "Av. Larco 123",
+  date: appointment.date,
+  time: appointment.time,
+  durationMinutes: 30,
+  canCancel:
+    isActiveAppointment(appointment) &&
+    hoursUntil(appointment.date, appointment.time) >= 12,
+  rescheduleBlockedBy: rescheduleBlockOf(appointment),
+});
+const LESS_THAN_NOTICE =
+  "Ya no puedes cambiar esta cita desde este enlace porque faltan menos de 12 horas.";
+const APPOINTMENT_CHANGED =
+  "Tu cita cambió mientras elegías. Alguien canceló o reprogramó esta cita desde otra pestaña o dispositivo. Recarga para ver cómo quedó.";
+const ALREADY_RESCHEDULED =
+  "Esta cita ya se reprogramó una vez y no se puede volver a reprogramar. Si necesitas otro horario, cancélala y reserva de nuevo.";
+const addDaysTo = (date, days) => {
+  const next = new Date(`${date}T12:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+};
 // Inicio de la sede: con `medico` en el correo, el dueño entra a su sede como
 // médico sin `ADMIN`; con `tope`, su cuenta llegó al tope del mes.
 const isClinicDoctorOnly = (email) => email.includes("medico");
@@ -213,6 +261,32 @@ const server = createServer(async (request, response) => {
     emailsWithClinic.add(email);
     response.writeHead(204);
     return response.end();
+  }
+
+  // Sólo para las pruebas: crea una cita con su link. `plan: "FREE"` la deja
+  // como de una cuenta que bajó a Gratis; `takenSlots` son horarios que otro
+  // paciente toma al reprogramar.
+  if (request.method === "POST" && url.pathname === "/__appointment") {
+    const seed = await readBody(request);
+    managedByToken.set(seed.token, {
+      status: "PENDING",
+      rescheduleCount: 0,
+      plan: "CONSULTORIO",
+      clinicId: "clinic-autogestion",
+      takenSlots: [],
+      ipByRoute: {},
+      ...seed,
+    });
+    response.writeHead(204);
+    return response.end();
+  }
+
+  // Sólo para las pruebas: la cita del link y la IP con que llegó cada ruta.
+  if (request.method === "GET" && url.pathname === "/__appointment") {
+    const appointment = managedByToken.get(url.searchParams.get("token"));
+    return appointment
+      ? sendJson(response, 200, appointment)
+      : sendJson(response, 404, { message: "No existe" });
   }
 
   // Sólo para las pruebas: revoca el refresh token de un correo, como si
@@ -895,6 +969,98 @@ const server = createServer(async (request, response) => {
       nextPlan: { plan: "CONSULTORIO", monthlyCap: 150 },
       patientContact: phoneByClinic.get(`clinic-${sessionEmail}`) ?? null,
     });
+  }
+
+  // El link de autogestión: `POST` con el token en el cuerpo.
+  const managePath =
+    /^\/api\/booking\/manage(\/cancel|\/slots|\/has-slots|\/reschedule)?$/.exec(
+      url.pathname,
+    );
+  if (request.method === "POST" && managePath) {
+    const body = await readBody(request);
+    // Como la regla de WAF: sin la IP del navegador, 400.
+    const ip = request.headers["x-real-ip"];
+    if (!ip) {
+      return sendJson(response, 400, { message: "La solicitud no es válida." });
+    }
+    const appointment = managedByToken.get(body.token);
+    if (!appointment || appointment.plan === "FREE") {
+      return sendJson(response, 404, {
+        message: "Este enlace ya no está disponible.",
+        code: "NOT_FOUND",
+      });
+    }
+    const route = managePath[1] ?? "";
+    appointment.ipByRoute[route || "/"] = ip;
+    const conflict = (code, message) =>
+      sendJson(response, 409, { message, code });
+    if (route === "") return sendJson(response, 200, managedView(appointment));
+
+    if (route === "/cancel") {
+      if (!CANCELLATION_REASONS.includes(body.reason)) {
+        return sendJson(response, 400, {
+          message: "Indica el motivo de la cancelación.",
+        });
+      }
+      if (!isActiveAppointment(appointment)) {
+        return conflict("APPOINTMENT_CHANGED", APPOINTMENT_CHANGED);
+      }
+      if (hoursUntil(appointment.date, appointment.time) < 12) {
+        return conflict("CANCEL_NOT_ALLOWED", LESS_THAN_NOTICE);
+      }
+      appointment.status = "CANCELLED";
+      return sendJson(response, 200, managedView(appointment));
+    }
+
+    if (!isActiveAppointment(appointment)) {
+      return conflict("APPOINTMENT_CHANGED", APPOINTMENT_CHANGED);
+    }
+    const block = rescheduleBlockOf(appointment);
+    if (block) {
+      return conflict(
+        "RESCHEDULE_NOT_ALLOWED",
+        block === "DEADLINE" ? LESS_THAN_NOTICE : ALREADY_RESCHEDULED,
+      );
+    }
+
+    if (route === "/has-slots") {
+      return sendJson(response, 200, { hasSlots: !appointment.noSlots });
+    }
+
+    if (route === "/slots") {
+      const days = {};
+      for (let date = body.from; date <= body.to; date = addDaysTo(date, 1)) {
+        days[date] = appointment.noSlots
+          ? []
+          : MANAGE_SLOT_TIMES.filter(
+              (time) =>
+                !(date === appointment.date && time === appointment.time) &&
+                hoursUntil(date, time) >= 12,
+            );
+      }
+      return sendJson(response, 200, { durationMinutes: 30, days });
+    }
+
+    // Reprogramar.
+    const [date, time] = String(body.scheduledAt ?? "").split("T");
+    if (appointment.takenSlots.includes(body.scheduledAt)) {
+      const day = new Intl.DateTimeFormat("es", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        timeZone: "America/Lima",
+      })
+        .format(limaInstant(date, time))
+        .replace(",", "");
+      return conflict(
+        "SLOT_TAKEN",
+        `Otro paciente acaba de tomar el horario del ${day}, ${time}. Elige otro.`,
+      );
+    }
+    appointment.date = date;
+    appointment.time = time;
+    appointment.rescheduleCount += 1;
+    return sendJson(response, 200, managedView(appointment));
   }
 
   // El portal de reservas (docs/features/portal-reservas-serverless/plan.md).
