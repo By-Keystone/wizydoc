@@ -13,9 +13,9 @@ import {
 import {
   type ListPatientsUseCase,
   listPatientsQuerySchema,
-  type PatientScopeRequest,
   searchPatientsBodySchema,
 } from "../application/list-patients.usecase";
+import { scopeOfResource } from "../application/patient-scope";
 import { PATIENT_RECORD_NOT_IN_PLAN, PATIENTS_FAILED } from "./http-messages";
 
 export interface ListPatientsHttpDependencies {
@@ -25,16 +25,14 @@ export interface ListPatientsHttpDependencies {
   resourceType: "CLINIC" | "ORGANIZATION";
 }
 
-/** El recurso del camino; la policy ya comprobó que es un ULID y que es miembro. */
 const scopeOf = (
   event: PrivateApiGatewayEvent,
   resourceType: ListPatientsHttpDependencies["resourceType"],
-): PatientScopeRequest => {
-  const resourceId = (event.pathParameters?.resourceId ?? "") as ULID;
-  return resourceType === "CLINIC"
-    ? { kind: "CLINIC", clinicId: resourceId }
-    : { kind: "ORGANIZATION", organizationId: resourceId };
-};
+) =>
+  scopeOfResource(
+    resourceType,
+    (event.pathParameters?.resourceId ?? "") as ULID,
+  );
 
 /**
  * La lista (`GET`, con `limit` y `from` en la consulta) o la búsqueda (`POST`,

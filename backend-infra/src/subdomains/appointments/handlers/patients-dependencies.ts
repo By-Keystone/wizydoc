@@ -4,11 +4,13 @@ import { DynamoDBClinicOrganizations } from "../../../authorization/infrastructu
 import { SessionRepository } from "../../../authorization/infrastructure/persistence/dynamodb/session.repository";
 import { getClient } from "../../../dynamodb/client";
 import { requireEnv } from "../../../env";
+import { GetPatientUseCase } from "../application/get-patient.usecase";
 import { ListPatientsUseCase } from "../application/list-patients.usecase";
 import { DynamoDBAccountPlans } from "../infrastructure/persistence/dynamodb/account-plans";
 import { DynamoDBBookingDirectory } from "../infrastructure/persistence/dynamodb/booking-directory";
 import { DynamoDBOrganizationClinics } from "../infrastructure/persistence/dynamodb/organization-clinics";
 import { DynamoDBPatientRecords } from "../infrastructure/persistence/dynamodb/patient-records";
+import type { GetPatientHttpDependencies } from "./get-patient.http";
 import type { ListPatientsHttpDependencies } from "./list-patients.http";
 
 /**
@@ -29,6 +31,35 @@ export const buildPatientsDependencies = (): ListPatientsHttpDependencies => {
       new DynamoDBAccountPlans(documentClient, tableName),
       new DynamoDBBookingDirectory(documentClient, tableName),
       new DynamoDBOrganizationClinics(documentClient, tableName),
+      new DynamoDBPatientRecords(documentClient, tableName),
+    ),
+    resourceType:
+      routePolicy.resourceType === "ORGANIZATION" ? "ORGANIZATION" : "CLINIC",
+  };
+};
+
+/** Las piezas de la ficha, con el mismo alcance que la lista. */
+export const buildPatientDependencies = (): GetPatientHttpDependencies => {
+  const tableName = requireEnv("TABLE_NAME");
+  const documentClient = getClient();
+  const routePolicy = readRoutePolicy();
+  const directory = new DynamoDBBookingDirectory(documentClient, tableName);
+  return {
+    authorizeRequest: new AuthorizeRequestUseCase(
+      new SessionRepository(documentClient, tableName),
+      new DynamoDBClinicOrganizations(documentClient, tableName),
+      routePolicy,
+    ),
+    getPatient: new GetPatientUseCase(
+      new DynamoDBAccountPlans(documentClient, tableName),
+      {
+        directory,
+        organizationClinics: new DynamoDBOrganizationClinics(
+          documentClient,
+          tableName,
+        ),
+      },
+      directory,
       new DynamoDBPatientRecords(documentClient, tableName),
     ),
     resourceType:

@@ -86,10 +86,43 @@ y la organización comparten el código (`list-patients.handler.ts` y
   GSI2 en `PATIENT#*`.
 - El código de armado es uno solo (`patients-dependencies.ts`).
 
+## La ficha (parte 3)
+
+`GetPatientUseCase` (`application/get-patient.usecase.ts`), en este orden:
+
+1. El plan: 402 si no incluye la ficha.
+2. A la vez: el alcance (`resolvePatientScope`, el mismo de la lista, ahora en
+   `application/patient-scope.ts`), la ficha por su clave (`PATIENT#<id>`) y
+   las citas del paciente en GSI2.
+3. 404 si el alcance no es de la cuenta, si la ficha no existe o es de otra
+   cuenta, o si ninguna cita del paciente es de las sedes del alcance.
+4. El historial y las métricas, con las citas de la organización del alcance:
+   de la más nueva a la más antigua, con el nombre de la sede y el del médico
+   con su tratamiento (`doctorDisplayName`), leídos una sola vez cada uno (la sede del alcance, una vez más al resolverlo).
+
+La respuesta no lleva el `accountId` de la ficha. Un `patientId` que no es un
+ULID responde 404, como uno que no existe, pero después del plan: en Gratis la
+ruta responde 402 siempre.
+
+**Otro parámetro en el camino.** `addPrivateRoute` sólo admitía
+`{resourceId}`, que es lo único que comprueba la policy. La spec pide
+`…/patients/{patientId}`, así que se admite también `{patientId}`, sólo dentro
+de `{resourceId}` (después de él en el camino) y en una lista explícita (`SCOPED_PATH_PARAMETERS` en
+`infra/api-gateway.ts`): el handler lo acota a la cuenta de la membership.
+
+| Lambdas | Rutas |
+|---|---|
+| `GetClinicPatientFunction`, `GetOrganizationPatientFunction` | `GET api/clinics/{resourceId}/patients/{patientId}`, `GET api/organizations/{resourceId}/patients/{patientId}` |
+
+- Policy: `member: true`, sin roles.
+- Tabla: `GetItem` en `ACCOUNT#*`, `PATIENT#*`, `CLINIC#*` (las sedes del
+  historial, también en la de organización) y `USER#*` (los médicos); GSI1 en
+  `ORG#*` sólo en la de organización; GSI2 en `PATIENT#*`.
+
 ## Partes
 
 1. La spec (#256).
 2. La lista y la búsqueda, en la sede y en la organización.
-3. La ficha: los datos, el historial y las métricas.
+3. La ficha: los datos, el historial y las métricas (#260).
 4. Editar la ficha.
 5. Platform: plan y código.

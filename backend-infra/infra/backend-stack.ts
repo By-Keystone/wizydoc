@@ -88,6 +88,11 @@ const CANCEL_MANAGED_APPOINTMENT_ACCESS: TableAccess = {
 const PATIENT_LIST_ACCESS: TableAccess = {
   "dynamodb:GetItem": ["ACCOUNT#*"],
 };
+// La ficha de un paciente: el plan, la ficha, y la sede y el médico de cada
+// cita del historial, por su clave. Las citas del paciente, en GSI2.
+const PATIENT_RECORD_ACCESS: TableAccess = {
+  "dynamodb:GetItem": ["ACCOUNT#*", "PATIENT#*", "CLINIC#*", "USER#*"],
+};
 // Reservar: lo que lee el portal, más el plan de la cuenta, la ficha por su
 // documento y los ítems de la transacción de la spec 1.
 const RESERVE_APPOINTMENT_ACCESS: TableAccess = {
@@ -1026,6 +1031,47 @@ export class BackendStack extends Stack {
         ...(path.startsWith("api/organizations/") ? ["ORG#*"] : []),
       ]);
       grantIndexQuery(patientsFunction, database.table, PATIENT_INDEX, [
+        "PATIENT#*",
+      ]);
+    }
+
+    // La ficha, en la sede y en la organización: el mismo código.
+    for (const [id, path] of [
+      [
+        "GetClinicPatientFunction",
+        "api/clinics/{resourceId}/patients/{patientId}",
+      ],
+      [
+        "GetOrganizationPatientFunction",
+        "api/organizations/{resourceId}/patients/{patientId}",
+      ],
+    ] as const) {
+      const isOrganization = path.startsWith("api/organizations/");
+      const patientFunction = this.subdomainFunction(
+        "appointments",
+        id,
+        "get-patient",
+        `Returns a patient's record, history and metrics in ${isOrganization ? "an organization" : "a clinic"}.`,
+        { TABLE_NAME: database.table.tableName },
+      );
+      this.addPrivateRoute(
+        apiGateway,
+        database.table,
+        path,
+        "GET",
+        patientFunction,
+        {
+          member: true,
+          resourceType: isOrganization ? "ORGANIZATION" : "CLINIC",
+        },
+        PATIENT_RECORD_ACCESS,
+      );
+      if (isOrganization) {
+        grantIndexQuery(patientFunction, database.table, ORGANIZATION_INDEX, [
+          "ORG#*",
+        ]);
+      }
+      grantIndexQuery(patientFunction, database.table, PATIENT_INDEX, [
         "PATIENT#*",
       ]);
     }

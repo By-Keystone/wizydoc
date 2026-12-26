@@ -234,6 +234,44 @@ test("addPrivateRoute rechaza cualquier parámetro que no sea {resourceId}", () 
   );
 });
 
+test("addPrivateRoute admite {patientId} sólo dentro de {resourceId}", () => {
+  assert.throws(
+    () =>
+      synthesizeApiGateway((apiGateway, stack) =>
+        apiGateway.addPrivateRoute(
+          "api/patients/{patientId}",
+          "GET",
+          privateHandler(stack),
+          {},
+        ),
+      ),
+    /el único parámetro permitido es \{resourceId\}/,
+  );
+  // Antes del recurso que lo encierra, tampoco.
+  assert.throws(
+    () =>
+      synthesizeApiGateway((apiGateway, stack) =>
+        apiGateway.addPrivateRoute(
+          "api/patients/{patientId}/clinics/{resourceId}",
+          "GET",
+          privateHandler(stack),
+          { member: true, resourceType: "CLINIC" },
+        ),
+      ),
+    /el único parámetro permitido es \{resourceId\}/,
+  );
+  assert.doesNotThrow(() =>
+    synthesizeApiGateway((apiGateway, stack) =>
+      apiGateway.addPrivateRoute(
+        "api/clinics/{resourceId}/patients/{patientId}",
+        "GET",
+        privateHandler(stack),
+        { member: true, resourceType: "CLINIC" },
+      ),
+    ),
+  );
+});
+
 test("addPrivateRoute rechaza una segunda ruta privada para la misma Lambda y una policy inválida", () => {
   assert.throws(
     () =>
