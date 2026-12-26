@@ -25,6 +25,9 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
 ## Estructura
 
 - `bin/`: la app de CDK. `infra/`: sus constructs.
+  - `infra/rate-limits.ts`: los límites por IP, con AWS WAF delante de la
+    etapa. La IP del paciente llega en `x-real-ip`, porque platform llama desde
+    su servidor.
 - `src/`: el código de las Lambdas.
   - `src/subdomains/<subdominio>/`: cada subdominio del negocio (`users`,
     `accounts`, `organizations`, `doctors` y `appointments`), por capas.

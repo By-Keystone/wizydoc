@@ -1,5 +1,4 @@
-export const TOO_MANY_ATTEMPTS =
-  "Demasiados intentos. Intenta de nuevo en unos minutos.";
+export { TOO_MANY_ATTEMPTS } from "../../../http/messages";
 export const INVALID_CREDENTIALS = "Correo o contraseña incorrectos.";
 export const SIGN_IN_FAILED = "No pudimos iniciar tu sesión. Intenta de nuevo.";
 export const SESSION_REFRESH_FAILED =

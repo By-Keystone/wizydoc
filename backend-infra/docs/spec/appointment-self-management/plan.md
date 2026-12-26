@@ -7,9 +7,8 @@ lleguen.
 
 ## El límite por IP
 
-Va en su propia parte (ver «Partes»): saca `ip-rate-limit.ts` de `users` a
-código compartido y suma un ítem nuevo, `MANAGE_LINK_ATTEMPTS#<ip>`, que se
-acuerda con el humano antes de escribir su clave en `keys.ts`.
+Va en su propia parte (ver «Partes»), con AWS WAF delante de la API y sin
+ítems en la tabla: [su plan](../manage-link-corrections/plan.md).
 
 ## El botón del correo antes que la página
 
@@ -72,8 +71,7 @@ platform pasan a ser la 4, la 5 y la 6.
 1. La spec (#245).
 2. El link: el token al reservar, «Gestionar mi cita» en el correo, «ver» y
    la spec de correcciones.
-3. El límite por IP de las rutas del link: `ip-rate-limit.ts` a código
-   compartido y `MANAGE_LINK_ATTEMPTS#<ip>`.
+3. El límite por IP de las rutas del link, con AWS WAF.
 4. Cancelar, con sus correos.
 5. Reprogramar, los horarios y sus correos.
 6. Platform.

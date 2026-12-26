@@ -13,6 +13,7 @@ import { Authentication } from "./authentication";
 import { DynamoTables } from "./dynamo";
 import type { RoutePolicy } from "../src/authorization/application/authorize-request.usecase";
 import { senderAddressOf } from "./sender-address";
+import { RateLimits } from "./rate-limits";
 import {
   type SignUpEmailTemplate,
   SignUpEmailTemplates,
@@ -242,6 +243,7 @@ export class BackendStack extends Stack {
       userPool: authentication.userPool,
       platformClientId: authentication.platformClient.userPoolClientId,
     });
+    new RateLimits(this, "RateLimits", { api: apiGateway.api });
     const database = new DynamoTables(this, "Database");
     const emailTemplates = new SignUpEmailTemplates(
       this,
