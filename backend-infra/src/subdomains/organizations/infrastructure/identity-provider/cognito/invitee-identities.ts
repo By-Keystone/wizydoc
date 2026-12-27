@@ -1,7 +1,9 @@
 import {
   AdminCreateUserCommand,
   AdminDeleteUserCommand,
+  AdminGetUserCommand,
   type CognitoIdentityProviderClient,
+  UserNotFoundException,
   UsernameExistsException,
 } from "@aws-sdk/client-cognito-identity-provider";
 import type { IInviteeIdentities } from "../../../application/ports/invitee-identities.port";
@@ -50,5 +52,37 @@ export class CognitoInviteeIdentities implements IInviteeIdentities {
         Username: cognitoSub,
       }),
     );
+  }
+
+  async deleteStaleInvitee(
+    email: string,
+    createdBefore: Date,
+  ): Promise<boolean> {
+    try {
+      const user = await this.cognitoClient.send(
+        new AdminGetUserCommand({
+          UserPoolId: this.userPoolId,
+          Username: email,
+        }),
+      );
+      // Sólo el de un invitado, que nunca tuvo contraseña: el del registro
+      // nace con la suya y queda `CONFIRMED`.
+      const isStaleInvitee =
+        user.UserStatus === "FORCE_CHANGE_PASSWORD" &&
+        (user.UserCreateDate ?? new Date()) < createdBefore;
+      if (!isStaleInvitee || !user.Username) return false;
+      // Por el usuario que se leyó, no por el correo: si otro pedido ya lo
+      // reemplazó, no se borra el nuevo (Cognito responde que no existe).
+      await this.cognitoClient.send(
+        new AdminDeleteUserCommand({
+          UserPoolId: this.userPoolId,
+          Username: user.Username,
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (error instanceof UserNotFoundException) return false;
+      throw error;
+    }
   }
 }

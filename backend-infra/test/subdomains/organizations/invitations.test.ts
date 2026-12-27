@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { UsernameExistsException } from "@aws-sdk/client-cognito-identity-provider";
+import {
+  UserNotFoundException,
+  UsernameExistsException,
+} from "@aws-sdk/client-cognito-identity-provider";
 import { ConditionalCheckFailedException } from "@aws-sdk/client-dynamodb";
 import type {
   DeleteCommandInput,
@@ -183,6 +186,69 @@ test("el usuario de Cognito del invitado se crea con su correo, sin contraseña 
       input: { UserPoolId: "pool-1", Username: "sub-nuevo" },
     },
   ]);
+});
+
+test("sólo se borra el usuario de Cognito de un invitado sin contraseña creado antes del límite", async () => {
+  const cutoff = new Date("2026-12-20T14:59:00.000Z");
+  for (const [user, deleted] of [
+    [
+      {
+        Username: "sub-suelto",
+        UserStatus: "FORCE_CHANGE_PASSWORD",
+        UserCreateDate: new Date("2026-12-20T14:00:00.000Z"),
+      },
+      true,
+    ],
+    [
+      {
+        UserStatus: "FORCE_CHANGE_PASSWORD",
+        UserCreateDate: new Date("2026-12-20T14:59:30.000Z"),
+      },
+      false,
+    ],
+    [
+      {
+        UserStatus: "CONFIRMED",
+        UserCreateDate: new Date("2026-12-20T14:00:00.000Z"),
+      },
+      false,
+    ],
+  ] as const) {
+    const { client, sent } = cognitoClient({ AdminGetUserCommand: user });
+    assert.equal(
+      await new CognitoInviteeIdentities(client, "pool-1").deleteStaleInvitee(
+        "rosa@clinica.pe",
+        cutoff,
+      ),
+      deleted,
+      user.UserStatus,
+    );
+    assert.equal(
+      sent.some(({ name }) => name === "AdminDeleteUserCommand"),
+      deleted,
+    );
+    if (deleted) {
+      // Por el usuario leído, no por el correo.
+      assert.deepEqual(
+        sent.find(({ name }) => name === "AdminDeleteUserCommand")?.input,
+        { UserPoolId: "pool-1", Username: "sub-suelto" },
+      );
+    }
+  }
+
+  const missing = cognitoClient({
+    AdminGetUserCommand: new UserNotFoundException({
+      message: "no existe",
+      $metadata: {},
+    }),
+  });
+  assert.equal(
+    await new CognitoInviteeIdentities(
+      missing.client,
+      "pool-1",
+    ).deleteStaleInvitee("rosa@clinica.pe", cutoff),
+    false,
+  );
 });
 
 test("el correo de la invitación lleva el nombre, el recurso y el link a /invite/accept con el token", async () => {
