@@ -49,6 +49,8 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
       la zona del servidor.
     - `specialties.ts`: la lista fija de especialidades de WizyDoc
       (`docs/spec/doctor-specialties`).
+    - `phone.ts`: el celular de una persona, de Sudamérica y en E.164
+      (`docs/spec/phone-south-america`).
 - **Un subdominio importa su propio código y la raíz de `src/`, nunca otro
   subdominio, y la raíz no importa ningún subdominio.** Cada ítem de la tabla
   tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
