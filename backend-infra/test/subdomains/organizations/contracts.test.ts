@@ -5,6 +5,8 @@ import { weeklyScheduleSchema } from "../../../src/subdomains/doctors/domain/val
 import { fromScheduleToDynamo } from "../../../src/subdomains/doctors/infrastructure/persistence/dynamodb/schedule.mappers";
 import { createAppointment } from "../../../src/subdomains/appointments/domain/appointment.entity";
 import { fromAppointmentToDynamo } from "../../../src/subdomains/appointments/infrastructure/persistence/dynamodb/appointment.mappers";
+import { fromInviteeToDynamo } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/member-assignments";
+import { UserRepository } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user.repository";
 import { DynamoDBOrganizationMembers } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/organization-members";
 import { DynamoDBPendingAppointments } from "../../../src/subdomains/organizations/infrastructure/persistence/dynamodb/pending-appointments";
 import { UserProfileRepository } from "../../../src/subdomains/users/infrastructure/persistence/dynamodb/user-profile.repository";
@@ -211,4 +213,93 @@ test("las citas pendientes de un médico se cuentan con la cita que escribe appo
   assert.ok(String(query.ExpressionAttributeValues?.[":to"]) > item.GSI1SK);
   assert.equal(query.ExpressionAttributeValues?.[":doctor"], item.DoctorUserId);
   assert.equal(pending, 1);
+});
+
+test("la sesión, el registro, el inicio de sesión, «Mi perfil» y los usuarios de la organización leen a la persona invitada que escribe organizations", async () => {
+  const inviteeItem = fromInviteeToDynamo({
+    id: user.id,
+    accountId: user.accountId,
+    email: "rosa@clinica.pe",
+    name: "Rosa",
+    lastName: "Quispe",
+    phone: "+51911222333",
+    cognitoSub: COGNITO_SUB,
+    createdAt: new Date("2026-12-20T15:00:00.000Z"),
+  });
+  const membershipItem = fromMembershipToDynamo({
+    userId: user.id,
+    resourceId: clinic.id,
+    resourceType: "CLINIC",
+    accountId: user.accountId,
+    role: "USER",
+  });
+
+  // La sesión: por el sub de Cognito, con su membership.
+  const sessionClient = sequenceClient(
+    { Items: [{ ItemType: inviteeItem.ItemType, Id: inviteeItem.Id }] },
+    { Items: [inviteeItem, membershipItem] },
+  );
+  const session = await new SessionRepository(
+    sessionClient.client,
+    "MainTable",
+  ).findByCognitoSubWithMemberships(COGNITO_SUB);
+  assert.equal(session?.user.id, user.id);
+  assert.equal(session?.user.confirmed, true);
+  assert.equal(session?.user.onboardingCompleted, true);
+  assert.deepEqual(session?.memberships, [
+    {
+      resourceId: clinic.id,
+      resourceType: "CLINIC",
+      accountId: user.accountId,
+      role: "USER",
+    },
+  ]);
+
+  // El registro: el correo ya está en uso.
+  const signUpClient = sequenceClient({
+    Items: [{ ItemType: inviteeItem.ItemType }],
+  });
+  assert.equal(
+    await new UserRepository(signUpClient.client, "MainTable").existsByEmail(
+      "rosa@clinica.pe" as never,
+    ),
+    true,
+  );
+  const [emailQuery] = signUpClient.inputs as QueryCommandInput[];
+  assert.equal(
+    emailQuery?.ExpressionAttributeValues?.[":gsi1pk"],
+    inviteeItem.GSI1PK,
+  );
+
+  // El inicio de sesión: confirmado, por el sub de Cognito.
+  const signInClient = sequenceClient({ Items: [inviteeItem] });
+  assert.equal(
+    await new UserRepository(signInClient.client, "MainTable").isConfirmed(
+      COGNITO_SUB,
+    ),
+    true,
+  );
+  const [subQuery] = signInClient.inputs as QueryCommandInput[];
+  assert.equal(
+    subQuery?.ExpressionAttributeValues?.[":gsi2pk"],
+    inviteeItem.GSI2PK,
+  );
+
+  // «Mi perfil»: sus datos personales, sin tratamiento.
+  const personalData = await new UserProfileRepository(
+    sequenceClient({ Item: inviteeItem }).client,
+    "MainTable",
+  ).findPersonalData(user.id);
+  assert.equal(personalData.givenName, "Rosa");
+  assert.equal(personalData.familyName, "Quispe");
+  assert.equal(personalData.phone, "+51911222333");
+  assert.equal(personalData.treatment ?? null, null);
+
+  // Los usuarios de la organización: con la invitación pendiente.
+  const [person] = await new DynamoDBOrganizationMembers(
+    sequenceClient({ Item: inviteeItem }).client,
+    "MainTable",
+  ).findPeople([user.id]);
+  assert.equal(person?.passwordPending, true);
+  assert.equal(person?.name, "Rosa");
 });
