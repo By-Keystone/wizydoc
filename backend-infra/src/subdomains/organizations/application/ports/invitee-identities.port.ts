@@ -9,4 +9,10 @@ export interface IInviteeIdentities {
   createWithoutPassword(email: string): Promise<string | undefined>;
   /** Borra un usuario que no llegó a guardarse en la tabla. */
   delete(cognitoSub: string): Promise<void>;
+  /**
+   * Borra el usuario de ese correo si es uno de invitado (sin contraseña)
+   * creado antes de `createdBefore`: uno que quedó suelto porque el pedido que
+   * lo creó falló antes de guardarlo. `true` si lo borró.
+   */
+  deleteStaleInvitee(email: string, createdBefore: Date): Promise<boolean>;
 }
