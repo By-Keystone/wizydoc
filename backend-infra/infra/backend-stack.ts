@@ -1057,6 +1057,61 @@ export class BackendStack extends Stack {
       );
     }
 
+    // Invitar a una sede (docs/spec/user-invitations): sólo `ADMIN` de la
+    // sede, también heredado.
+    // - La tabla: la persona por su correo (GSI1) y sus membership (su
+    //   partición); escribe a la persona nueva y su membership en `USER#`, y la
+    //   invitación, que retira si el correo falla.
+    // - Cognito: crea el usuario sin contraseña del invitado, y lo borra si la
+    //   transacción no se guarda.
+    const inviteClinicUserFunction = this.subdomainFunction(
+      "organizations",
+      "InviteClinicUserFunction",
+      "invite-clinic-user",
+      "Invites a person to a clinic: creates them if the email is new, gives them access and emails the link.",
+      {
+        TABLE_NAME: database.table.tableName,
+        USER_POOL_ID: authentication.userPool.userPoolId,
+        FRONTEND_URL: props.frontendUrl,
+        EMAIL_FROM: props.emailFrom,
+        INVITATION_TEMPLATE: emailTemplates.userInvitation.name,
+      },
+    );
+    this.addPrivateRoute(
+      apiGateway,
+      database.table,
+      "api/clinics/{resourceId}/invitations",
+      "POST",
+      inviteClinicUserFunction,
+      { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
+      {
+        // El dueño de la cuenta, que no cambia de rol.
+        "dynamodb:GetItem": ["ACCOUNT#*"],
+        // Las membership de la persona invitada; las de la sesión ya vienen
+        // con toda ruta privada.
+        "dynamodb:Query": ["USER#*"],
+        "dynamodb:PutItem": ["USER#*", "INVITATION#*"],
+        "dynamodb:DeleteItem": ["INVITATION#*"],
+      },
+    );
+    grantIndexQuery(
+      inviteClinicUserFunction,
+      database.table,
+      ORGANIZATION_INDEX,
+      ["USER_EMAIL#*"],
+    );
+    authentication.userPool.grant(
+      inviteClinicUserFunction,
+      "cognito-idp:AdminCreateUser",
+      "cognito-idp:AdminDeleteUser",
+      // Para reconocer el usuario suelto de un pedido que falló.
+      "cognito-idp:AdminGetUser",
+    );
+    inviteClinicUserFunction.addToRolePolicy(
+      sendEmailWithTemplates([emailTemplates.userInvitation]),
+    );
+    inviteClinicUserFunction.node.addDependency(emailTemplates);
+
     // Pacientes: una Lambda por ruta, porque la policy va en la función; el
     // mismo código sirve a la sede y a la organización.
     for (const { id, handlerName, description, path, method } of [

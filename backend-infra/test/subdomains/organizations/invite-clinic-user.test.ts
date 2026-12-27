@@ -13,6 +13,7 @@ import type {
   Member,
   Person,
 } from "../../../src/subdomains/organizations/domain/repository/organization-members.repository";
+import { handleInviteClinicUser } from "../../../src/subdomains/organizations/handlers/invite-clinic-user.http";
 
 const ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA1";
 const OTHER_ACCOUNT = "01M6MSQWFCK15Q3X04AQEQ0SA2";
@@ -456,3 +457,100 @@ test("un médico necesita de 1 a 5 especialidades de la lista, sin repetir, y el
   assert.equal(parsed.email, "rosa@clinica.pe");
   assert.equal(parsed.phone, "+51987654321");
 });
+
+test("la ruta valida el cuerpo antes de la sesión y traduce cada caso a su código", async () => {
+  let authorized = 0;
+  const authorizeRequest = {
+    execute: async () => {
+      authorized += 1;
+      return authorizedResult(OWNER);
+    },
+  } as never;
+  const invalid = await handleInviteClinicUser(
+    { ...eventFor(body()), body: JSON.stringify({ email: "no-es-correo" }) },
+    {
+      authorizeRequest,
+      inviteClinicUser: {
+        execute: async () => ({ kind: "conflict" as const }),
+      },
+    },
+  );
+  assert.equal(invalid.statusCode, 400);
+  assert.deepEqual(JSON.parse(invalid.body), { message: "Correo inválido" });
+  assert.equal(authorized, 0);
+
+  for (const [kind, status, message] of [
+    [
+      "doctor-forbidden",
+      403,
+      "Solo un administrador puede cambiar especialidades.",
+    ],
+    ["own-role", 409, "No puedes cambiar tu propio rol."],
+    ["owner-role", 409, "El rol del dueño de la cuenta no se puede cambiar."],
+    [
+      "other-account",
+      422,
+      "Ya existe una cuenta con este correo en otra cuenta",
+    ],
+    [
+      "clinic-admin",
+      409,
+      "El rol de un administrador de la sede no se puede cambiar.",
+    ],
+    [
+      "conflict",
+      409,
+      "Alguien acaba de cambiar el acceso de esta persona. Vuelve a intentarlo.",
+    ],
+  ] as const) {
+    const response = await handleInviteClinicUser(eventFor(body()), {
+      authorizeRequest,
+      inviteClinicUser: { execute: async () => ({ kind }) },
+    });
+    assert.equal(response.statusCode, status, kind);
+    assert.deepEqual(JSON.parse(response.body), { message }, kind);
+  }
+
+  const failed = await handleInviteClinicUser(eventFor(body()), {
+    authorizeRequest,
+    inviteClinicUser: setup({ emailFails: true }).useCase,
+  });
+  assert.equal(failed.statusCode, 500);
+  assert.deepEqual(JSON.parse(failed.body), {
+    message: "Ha ocurrido un error al invitar al usuario",
+  });
+
+  const assigned = await handleInviteClinicUser(eventFor(body()), {
+    authorizeRequest,
+    inviteClinicUser: setup().useCase,
+  });
+  assert.equal(assigned.statusCode, 200);
+  assert.deepEqual(JSON.parse(assigned.body), {
+    outcome: "created",
+    invitationSent: true,
+    message:
+      "Invitación enviada. Rosa Quispe aparece en los usuarios de Sede Miraflores.",
+  });
+});
+
+function authorizedResult(userId: ULID) {
+  return {
+    kind: "authorized" as const,
+    user: { id: userId },
+    membership: {
+      resourceId: CLINIC,
+      resourceType: "CLINIC" as const,
+      accountId: ACCOUNT,
+      role: "ADMIN" as const,
+    },
+  };
+}
+
+function eventFor(inviteBody: InviteClinicUserBody) {
+  return {
+    body: JSON.stringify(inviteBody),
+    headers: {},
+    pathParameters: { resourceId: CLINIC },
+    requestContext: { authorizer: { claims: { sub: "cognito-sub" } } },
+  };
+}

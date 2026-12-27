@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, buscar a una persona por su correo, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, buscar a una persona por su correo, invitar a una sede, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -97,6 +97,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/manage/has-slots",
     "/api/booking/manage/reschedule",
     "/api/booking/manage/slots",
+    "/api/clinics/{resourceId}/invitations",
     "/api/clinics/{resourceId}/patients/search",
     "/api/organizations",
     "/api/organizations/{resourceId}/patients/search",
@@ -122,6 +123,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/booking/manage/reschedule": "RescheduleManagedAppointmentFunction",
     "/api/booking/manage/slots": "GetRescheduleSlotsFunction",
     "/api/clinics/{resourceId}/patients/search": "SearchClinicPatientsFunction",
+    "/api/clinics/{resourceId}/invitations": "InviteClinicUserFunction",
     "/api/organizations/{resourceId}/patients/search":
       "SearchOrganizationPatientsFunction",
     "/api/organizations/{resourceId}/users/lookup":
@@ -1189,6 +1191,37 @@ test("buscar a una persona sólo lo hace un ADMIN de la organización, lee la cu
   const policy = JSON.parse(Variables.ROUTE_POLICY);
   assert.equal(policy.resourceType, "ORGANIZATION");
   assert.deepEqual(policy.roles, ["ADMIN"]);
+});
+
+test("invitar a una sede sólo lo hace un ADMIN de la sede, escribe a la persona, su membership y su invitación, crea su usuario de Cognito y manda sólo su plantilla", () => {
+  const template = synthesizeBackend();
+  const name = "InviteClinicUserFunction";
+
+  const access = accessByAction(template, name);
+  assert.deepEqual(access["dynamodb:Query (índice)"], ["USER_EMAIL#*"]);
+  assert.deepEqual(access["dynamodb:PutItem"], ["USER#*", "INVITATION#*"]);
+  assert.deepEqual(access["dynamodb:DeleteItem"], ["INVITATION#*"]);
+  assert.ok(access["dynamodb:Query"]?.includes("USER#*"));
+  assert.equal(access["dynamodb:UpdateItem"], undefined);
+  assert.deepEqual(access["dynamodb:GetItem"]?.sort(), [
+    "ACCOUNT#*",
+    "CLINIC#*",
+  ]);
+
+  const policy = policyFor(template, name);
+  assert.ok(policy.includes("cognito-idp:AdminCreateUser"));
+  assert.ok(policy.includes("cognito-idp:AdminDeleteUser"));
+  assert.ok(policy.includes("cognito-idp:AdminGetUser"));
+  assert.equal(policy.includes("cognito-idp:AdminSetUserPassword"), false);
+  assert.equal(policy.includes("cognito-idp:AdminInitiateAuth"), false);
+  assert.ok(policy.includes(":template/BackendTest-user-invitation"));
+  assert.equal(policy.includes(":template/BackendTest-password-reset"), false);
+
+  const { Variables } = functionProperties(template, name).Environment;
+  assert.equal(Variables.INVITATION_TEMPLATE, "BackendTest-user-invitation");
+  const routePolicy = JSON.parse(Variables.ROUTE_POLICY);
+  assert.equal(routePolicy.resourceType, "CLINIC");
+  assert.deepEqual(routePolicy.roles, ["ADMIN"]);
 });
 
 test("reservar desde el portal sólo lee lo que necesita, escribe los ítems de la reserva, consulta las sedes del índice y manda sus correos", () => {

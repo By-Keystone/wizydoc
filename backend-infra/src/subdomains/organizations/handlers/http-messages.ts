@@ -27,3 +27,15 @@ export const USERS_READ_FAILED =
   "No pudimos cargar los usuarios. Intenta de nuevo.";
 export const USER_LOOKUP_FAILED =
   "No pudimos buscar a la persona. Intenta de nuevo.";
+export const INVITE_FAILED = "Ha ocurrido un error al invitar al usuario";
+export const OTHER_ACCOUNT_EMAIL =
+  "Ya existe una cuenta con este correo en otra cuenta";
+export const CLINIC_ADMIN_ROLE_FIXED =
+  "El rol de un administrador de la sede no se puede cambiar.";
+export const OWN_ROLE_FIXED = "No puedes cambiar tu propio rol.";
+export const OWNER_ROLE_FIXED =
+  "El rol del dueño de la cuenta no se puede cambiar.";
+export const CONCURRENT_ASSIGNMENT =
+  "Alguien acaba de cambiar el acceso de esta persona. Vuelve a intentarlo.";
+export const DOCTOR_ASSIGNMENT_FORBIDDEN =
+  "Solo un administrador puede cambiar especialidades.";
