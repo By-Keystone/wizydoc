@@ -64,3 +64,16 @@ autogestión ni, en el futuro, los recordatorios.
    el teléfono de la reserva. Saca de la pausa a WhatsApp y a los
    recordatorios (PRODUCT.md, «Sólo si los clientes lo piden»): este caso es
    esa señal. Ver el cupo por plan en «Comunicación con el paciente».
+4. **Un médico en dos cuentas con el mismo correo.** Hoy un correo es una
+   persona de una sola cuenta: quien atiende en su consultorio y también en la
+   clínica de un colega, los dos en WizyDoc, necesita dos correos. En Railway
+   pasa lo mismo. Conversado el 26 de diciembre de 2026: no se resuelve en la
+   migración. Antes de decidir, validar con médicos reales cuántos usan el
+   mismo correo personal en varios lugares; el humano supone que en una clínica
+   el correo suele ser corporativo. Por decidir:
+   - Si se permite: varias identidades por correo, elegir la cuenta al entrar
+     y cambiarla desde el panel, y qué es de cada cuenta (perfil, horario,
+     especialidades).
+   - Relación con `backend-infra/docs/spec/invitee-sign-up`: hoy registrarse
+     libera al invitado que nunca creó su contraseña, para que invitar un
+     correo ajeno no lo bloquee.
