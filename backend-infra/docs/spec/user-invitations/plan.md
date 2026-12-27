@@ -94,6 +94,15 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
 - La plantilla `user-invitation` se suma a las de SES, con el nombre de la
   persona, el recurso y el link.
 
+## Decisiones del humano después de la spec
+
+- **Sin tope de invitaciones por cuenta** (26 de diciembre de 2026), como
+  Railway: el enfriamiento sigue siendo por persona. Riesgo aceptado: una
+  cuenta puede mandar muchas invitaciones con un texto que ella escribe.
+- **El registro libera al invitado sin contraseña**
+  (`docs/spec/invitee-sign-up`), para que invitar un correo ajeno no lo
+  bloquee. Va como parte 8, antes de platform.
+
 ## Partes
 
 | Parte | Qué entrega | Tamaño |
@@ -108,6 +117,7 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
 | 5 | Cambiar las especialidades de un médico de la sede. | ~200 |
 | 6 | El link: ver, aceptar y crear la contraseña, con WAF. | ~400 |
 | 7 | Recuperar la contraseña de un invitado. | ~100 |
-| 8 | Platform: plan y código. | — |
+| 8 | El invitado que se registra por su cuenta (`invitee-sign-up`). | ~200 |
+| 9 | Platform: plan y código. | — |
 
 Cada parte lleva sus pruebas por criterio, y la 3 la clave de la invitación.
