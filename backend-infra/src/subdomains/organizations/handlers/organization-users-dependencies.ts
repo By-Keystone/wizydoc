@@ -14,6 +14,7 @@ export const buildOrganizationUsersPieces = () => {
   const tableName = requireEnv("TABLE_NAME");
   const client = getClient();
   return {
+    client,
     authorizeRequest: new AuthorizeRequestUseCase(
       new SessionRepository(client, tableName),
       new DynamoDBClinicOrganizations(client, tableName),
