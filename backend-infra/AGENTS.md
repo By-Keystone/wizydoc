@@ -54,7 +54,11 @@ intacto hasta el corte. Las reglas del `AGENTS.md` de la raíz siguen valiendo.
   tiene un dueño, el subdominio que lo escribe. Quien necesita leerlo declara
   su propio esquema, con sólo los atributos que usa, en un puerto, y una prueba
   de contrato (`contracts.test.ts`, junto a las pruebas de quien lee) comprueba
-  que lo que uno escribe es lo que el otro lee. Las reglas las revisa
+  que lo que uno escribe es lo que el otro lee. La excepción es un pedido que
+  tiene que escribir en una sola transacción ítems de dos subdominios: el
+  usuario invitado y su invitación los escriben `users` y `organizations`
+  (`docs/spec/user-invitations/plan.md`). Cada uno declara su esquema, y hay
+  una prueba de contrato por cada escritor. Las reglas las revisa
   `test/architecture.test.ts`.
 - `test/`: la misma forma que `src/` (`test/subdomains/<subdominio>/`,
   `test/authorization/`, `test/idempotency/`), más `test/infra/` con las

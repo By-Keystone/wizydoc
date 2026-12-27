@@ -112,7 +112,8 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
 | 2b | Los miembros de la sede y los de la organización. | ~300 |
 | 2c | Buscar a una persona por su correo. | ~200 |
 | 3a | Las piezas de la invitación: la clave, el token, su repositorio con el enfriamiento, el usuario de Cognito sin contraseña y el correo con su plantilla. | ~340 |
-| 3b | Invitar a una sede: la ruta, la persona, la membership y el envío. | ~400 |
+| 3b | La escritura de la persona y sus membership en una transacción (`IMemberAssignments`), con sus contratos. | ~200 |
+| 3c | Invitar a una sede: el caso de uso, la ruta y la infraestructura. | ~350 |
 | 4 | Invitar a la organización: promover y bajar al administrador. | ~300 |
 | 5 | Cambiar las especialidades de un médico de la sede. | ~200 |
 | 6 | El link: ver, aceptar y crear la contraseña, con WAF. | ~400 |
