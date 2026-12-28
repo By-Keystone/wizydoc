@@ -6,6 +6,7 @@ import {
   InviteClinicUserUseCase,
   inviteClinicUserBodySchema,
 } from "../../../src/subdomains/organizations/application/invite-clinic-user.usecase";
+import { InviteeSteps } from "../../../src/subdomains/organizations/application/invitee-steps";
 import type { InvitationEmail } from "../../../src/subdomains/organizations/application/ports/invitation-emails.port";
 import type { Invitation } from "../../../src/subdomains/organizations/domain/invitation.entity";
 import type { Assignment } from "../../../src/subdomains/organizations/domain/repository/member-assignments.repository";
@@ -114,46 +115,48 @@ const setup = ({
         memberships.filter((candidate) => candidate.userId === userId),
     },
     { findOwnerUserId: async () => OWNER },
-    {
-      createWithoutPassword: async () => {
-        identityCalls.push("create");
-        creations += 1;
-        // Después de borrar el usuario suelto, el correo queda libre.
-        if (staleInvitee && creations > 1) return "sub-nuevo";
-        return cognito ?? undefined;
+    new InviteeSteps(
+      {
+        createWithoutPassword: async () => {
+          identityCalls.push("create");
+          creations += 1;
+          // Después de borrar el usuario suelto, el correo queda libre.
+          if (staleInvitee && creations > 1) return "sub-nuevo";
+          return cognito ?? undefined;
+        },
+        delete: async (sub) => {
+          deletedIdentities.push(sub);
+        },
+        deleteStaleInvitee: async () => {
+          identityCalls.push("delete-stale");
+          return staleInvitee;
+        },
       },
-      delete: async (sub) => {
-        deletedIdentities.push(sub);
+      {
+        save: async (assignment) => {
+          saved.push(assignment);
+          if (saveResult === "throws") throw new Error("DynamoDB caído");
+          return saveResult;
+        },
       },
-      deleteStaleInvitee: async () => {
-        identityCalls.push("delete-stale");
-        return staleInvitee;
+      {
+        issue: async (invitation) => {
+          if (issued) issuedInvitations.push(invitation);
+          return issued;
+        },
+        withdraw: async (_userId, secretHash) => {
+          withdrawn.push(secretHash);
+        },
       },
-    },
-    {
-      save: async (assignment) => {
-        saved.push(assignment);
-        if (saveResult === "throws") throw new Error("DynamoDB caído");
-        return saveResult;
+      {
+        sendInvitation: async (email) => {
+          if (emailFails) throw new Error("SES caído");
+          sentEmails.push(email);
+        },
       },
-    },
-    {
-      issue: async (invitation) => {
-        if (issued) issuedInvitations.push(invitation);
-        return issued;
-      },
-      withdraw: async (_userId, secretHash) => {
-        withdrawn.push(secretHash);
-      },
-    },
-    {
-      sendInvitation: async (email) => {
-        if (emailFails) throw new Error("SES caído");
-        sentEmails.push(email);
-      },
-    },
-    () => NOW,
-    () => NEW_ID,
+      () => NOW,
+      () => NEW_ID,
+    ),
   );
   const invite = (
     inviteBody: InviteClinicUserBody = body(),
@@ -277,6 +280,20 @@ test("Nadie cambia su propio rol ni el del dueño, y un ADMIN directo de la sede
     await doctorOwner.invite(body({ role: "USER" }), CLINIC_ADMIN),
     { kind: "owner-role" },
   );
+  // Sumar al dueño como médico de una sede donde era USER sí se puede.
+  const ownerAsUser = setup({
+    people: [person(OWNER, { email: "rosa@clinica.pe" }), person(CLINIC_ADMIN)],
+    memberships: [
+      member(OWNER, ORGANIZATION, "ADMIN"),
+      member(OWNER, CLINIC, "USER"),
+      member(CLINIC_ADMIN, ORGANIZATION, "ADMIN"),
+    ],
+  });
+  assert.equal(
+    (await ownerAsUser.invite(body(), CLINIC_ADMIN)).kind,
+    "assigned",
+  );
+
   // Con el mismo rol no es cambiarlo: el dueño corrige sus especialidades.
   assert.equal(
     (await doctorOwner.invite(body({ specialties: ["Cardiología"] }))).kind,
