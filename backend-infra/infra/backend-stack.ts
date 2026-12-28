@@ -1057,60 +1057,99 @@ export class BackendStack extends Stack {
       );
     }
 
-    // Invitar a una sede (docs/spec/user-invitations): sólo `ADMIN` de la
-    // sede, también heredado.
-    // - La tabla: la persona por su correo (GSI1) y sus membership (su
-    //   partición); escribe a la persona nueva y su membership en `USER#`, y la
-    //   invitación, que retira si el correo falla.
-    // - Cognito: crea el usuario sin contraseña del invitado, y lo borra si la
-    //   transacción no se guarda.
-    const inviteClinicUserFunction = this.subdomainFunction(
-      "organizations",
-      "InviteClinicUserFunction",
-      "invite-clinic-user",
-      "Invites a person to a clinic: creates them if the email is new, gives them access and emails the link.",
+    // Invitar a una sede y a la organización (docs/spec/user-invitations):
+    // sólo `ADMIN` del recurso, también heredado en la sede.
+    // - La tabla: el dueño de la cuenta, la persona por su correo (GSI1) y sus
+    //   membership (su partición); escribe a la persona nueva y sus membership
+    //   en `USER#`, y la invitación, que retira si el correo falla. La de la
+    //   organización lee además sus sedes y sus nombres, y las citas
+    //   pendientes de cada una (GSI1), y quita las membership de médico al
+    //   bajar a un administrador.
+    // - Cognito: crea el usuario sin contraseña del invitado, lo borra si la
+    //   transacción no se guarda, y reconoce el suelto de un pedido que falló.
+    // `Query` en `USER#*` ya viene con toda ruta privada (la sesión): aquí lee
+    // las membership de la persona invitada. `DeleteItem` en `USER#*` alcanza a
+    // toda la partición del usuario, porque IAM no acota por `SK`: el código
+    // sólo borra membership de médico, condicionadas a ese rol.
+    for (const route of [
       {
-        TABLE_NAME: database.table.tableName,
-        USER_POOL_ID: authentication.userPool.userPoolId,
-        FRONTEND_URL: props.frontendUrl,
-        EMAIL_FROM: props.emailFrom,
-        INVITATION_TEMPLATE: emailTemplates.userInvitation.name,
+        id: "InviteClinicUserFunction",
+        handlerName: "invite-clinic-user",
+        description:
+          "Invites a person to a clinic: creates them if the email is new, gives them access and emails the link.",
+        path: "api/clinics/{resourceId}/invitations",
+        resourceType: "CLINIC",
+        access: {
+          "dynamodb:GetItem": ["ACCOUNT#*"],
+          "dynamodb:Query": ["USER#*"],
+          "dynamodb:PutItem": ["USER#*", "INVITATION#*"],
+          "dynamodb:DeleteItem": ["INVITATION#*"],
+        },
+        index: ["USER_EMAIL#*"],
       },
-    );
-    this.addPrivateRoute(
-      apiGateway,
-      database.table,
-      "api/clinics/{resourceId}/invitations",
-      "POST",
-      inviteClinicUserFunction,
-      { member: true, resourceType: "CLINIC", roles: ["ADMIN"] },
       {
-        // El dueño de la cuenta, que no cambia de rol.
-        "dynamodb:GetItem": ["ACCOUNT#*"],
-        // Las membership de la persona invitada; las de la sesión ya vienen
-        // con toda ruta privada.
-        "dynamodb:Query": ["USER#*"],
-        "dynamodb:PutItem": ["USER#*", "INVITATION#*"],
-        "dynamodb:DeleteItem": ["INVITATION#*"],
+        id: "InviteOrganizationUserFunction",
+        handlerName: "invite-organization-user",
+        description:
+          "Invites a person to an organization, promoting or demoting its administrators.",
+        path: "api/organizations/{resourceId}/invitations",
+        resourceType: "ORGANIZATION",
+        access: {
+          "dynamodb:GetItem": ["ACCOUNT#*", "ORG#*", "CLINIC#*"],
+          "dynamodb:Query": ["USER#*"],
+          "dynamodb:PutItem": ["USER#*", "INVITATION#*"],
+          "dynamodb:DeleteItem": ["USER#*", "INVITATION#*"],
+        },
+        index: ["USER_EMAIL#*", "ORG#*", "CLINIC#*"],
       },
-    );
-    grantIndexQuery(
-      inviteClinicUserFunction,
-      database.table,
-      ORGANIZATION_INDEX,
-      ["USER_EMAIL#*"],
-    );
-    authentication.userPool.grant(
-      inviteClinicUserFunction,
-      "cognito-idp:AdminCreateUser",
-      "cognito-idp:AdminDeleteUser",
-      // Para reconocer el usuario suelto de un pedido que falló.
-      "cognito-idp:AdminGetUser",
-    );
-    inviteClinicUserFunction.addToRolePolicy(
-      sendEmailWithTemplates([emailTemplates.userInvitation]),
-    );
-    inviteClinicUserFunction.node.addDependency(emailTemplates);
+    ] satisfies {
+      id: string;
+      handlerName: string;
+      description: string;
+      path: string;
+      resourceType: "CLINIC" | "ORGANIZATION";
+      access: TableAccess;
+      index: string[];
+    }[]) {
+      const inviteFunction = this.subdomainFunction(
+        "organizations",
+        route.id,
+        route.handlerName,
+        route.description,
+        {
+          TABLE_NAME: database.table.tableName,
+          USER_POOL_ID: authentication.userPool.userPoolId,
+          FRONTEND_URL: props.frontendUrl,
+          EMAIL_FROM: props.emailFrom,
+          INVITATION_TEMPLATE: emailTemplates.userInvitation.name,
+        },
+      );
+      this.addPrivateRoute(
+        apiGateway,
+        database.table,
+        route.path,
+        "POST",
+        inviteFunction,
+        { member: true, resourceType: route.resourceType, roles: ["ADMIN"] },
+        route.access,
+      );
+      grantIndexQuery(
+        inviteFunction,
+        database.table,
+        ORGANIZATION_INDEX,
+        route.index,
+      );
+      authentication.userPool.grant(
+        inviteFunction,
+        "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminDeleteUser",
+        "cognito-idp:AdminGetUser",
+      );
+      inviteFunction.addToRolePolicy(
+        sendEmailWithTemplates([emailTemplates.userInvitation]),
+      );
+      inviteFunction.node.addDependency(emailTemplates);
+    }
 
     // Pacientes: una Lambda por ruta, porque la policy va en la función; el
     // mismo código sirve a la sede y a la organización.
