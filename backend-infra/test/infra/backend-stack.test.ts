@@ -71,7 +71,7 @@ const routePaths = (template: Template) =>
     .map(({ Properties }) => resourcePath(template, Properties.ResourceId.Ref))
     .sort();
 
-test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, buscar a una persona por su correo, invitar a una sede, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
+test("las rutas POST son las del registro y la sesión, crear una organización (en el onboarding y vacía), terminar el onboarding, reservar desde el portal, registrar una reserva perdida, ver, cancelar y reprogramar la cita del link y ver sus horarios, buscar pacientes, buscar a una persona por su correo, invitar a una sede o a la organización, cambiar la contraseña y recuperarla, y exigen la clave de platform", () => {
   const template = synthesizeBackend();
 
   const postMethods = Object.values(
@@ -100,6 +100,7 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
     "/api/clinics/{resourceId}/invitations",
     "/api/clinics/{resourceId}/patients/search",
     "/api/organizations",
+    "/api/organizations/{resourceId}/invitations",
     "/api/organizations/{resourceId}/patients/search",
     "/api/organizations/{resourceId}/users/lookup",
     "/api/users/me/onboarding/complete",
@@ -128,6 +129,8 @@ test("las rutas POST son las del registro y la sesión, crear una organización 
       "SearchOrganizationPatientsFunction",
     "/api/organizations/{resourceId}/users/lookup":
       "LookupOrganizationUserFunction",
+    "/api/organizations/{resourceId}/invitations":
+      "InviteOrganizationUserFunction",
     "/api/accounts/me/organizations": "CreateAccountOrganizationFunction",
     "/api/organizations": "CreateOrganizationFunction",
     "/api/users/me/onboarding/complete": "CompleteOnboardingFunction",
@@ -875,6 +878,8 @@ test("toda ruta privada declara su policy y exige la clave de platform y el ID t
 // la ficha de la organización, las sedes de su historial; la lista de usuarios
 // de la organización, el nombre de cada sede (docs/spec/user-invitations).
 const READS_CLINICS_WITHOUT_ROUTE = [
+  // El nombre de las sedes que deja o donde sigue un administrador al bajarlo.
+  "InviteOrganizationUserFunction",
   "ListMembershipsFunction",
   "GetOrganizationPatientFunction",
   "ListOrganizationUsersFunction",
@@ -1221,6 +1226,42 @@ test("invitar a una sede sólo lo hace un ADMIN de la sede, escribe a la persona
   assert.equal(Variables.INVITATION_TEMPLATE, "BackendTest-user-invitation");
   const routePolicy = JSON.parse(Variables.ROUTE_POLICY);
   assert.equal(routePolicy.resourceType, "CLINIC");
+  assert.deepEqual(routePolicy.roles, ["ADMIN"]);
+});
+
+test("invitar a la organización sólo lo hace un ADMIN de ella, y además de lo de la sede lee sus sedes y sus citas y quita las membership de médico al bajar a un administrador", () => {
+  const template = synthesizeBackend();
+  const name = "InviteOrganizationUserFunction";
+
+  const access = accessByAction(template, name);
+  assert.deepEqual(access["dynamodb:Query (índice)"], [
+    "USER_EMAIL#*",
+    "ORG#*",
+    "CLINIC#*",
+  ]);
+  assert.deepEqual(access["dynamodb:GetItem"]?.sort(), [
+    "ACCOUNT#*",
+    "CLINIC#*",
+    "ORG#*",
+  ]);
+  assert.deepEqual(access["dynamodb:PutItem"], ["USER#*", "INVITATION#*"]);
+  assert.deepEqual(access["dynamodb:DeleteItem"], ["USER#*", "INVITATION#*"]);
+  assert.equal(access["dynamodb:UpdateItem"], undefined);
+
+  const policy = policyFor(template, name);
+  for (const action of [
+    "cognito-idp:AdminCreateUser",
+    "cognito-idp:AdminDeleteUser",
+    "cognito-idp:AdminGetUser",
+  ]) {
+    assert.ok(policy.includes(action), action);
+  }
+  assert.ok(policy.includes(":template/BackendTest-user-invitation"));
+
+  const routePolicy = JSON.parse(
+    functionProperties(template, name).Environment.Variables.ROUTE_POLICY,
+  );
+  assert.equal(routePolicy.resourceType, "ORGANIZATION");
   assert.deepEqual(routePolicy.roles, ["ADMIN"]);
 });
 

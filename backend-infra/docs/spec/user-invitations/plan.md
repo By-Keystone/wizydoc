@@ -94,11 +94,36 @@ pedido. La transacción no se puede partir entre dos subdominios, así que:
 - La plantilla `user-invitation` se suma a las de SES, con el nombre de la
   persona, el recurso y el link.
 
+## Diferencias con Railway en la organización (parte 4)
+
+- **Al bajar a un administrador, su membership de médico se borra con sus
+  especialidades.** Railway la marcaba como borrada y conservaba el perfil:
+  si vuelve, aquí se eligen de nuevo.
+- **Los pasos comunes de invitar** (Cognito, la transacción y el correo)
+  están en `application/invitee-steps.ts` y los usan las dos rutas.
+- **En una organización con más de 98 sedes no se puede promover a nadie**
+  (una transacción de DynamoDB tiene como mucho 100 ítems): el pedido falla
+  con 500. Invitar a un `USER` o bajar a un administrador sí funciona.
+- **«El rol del dueño no se puede cambiar» sólo impide quitarle poder:** bajarlo
+  de `ADMIN` en la organización o sacarlo de médico en una sede. Subirlo sí se
+  puede: si no, un `ADMIN` que crea su propia organización podría sumar al
+  dueño como `USER` y dejarlo fijo ahí.
+- **Riesgos aceptados, como en Railway:**
+  - una reserva que entra entre contar las citas pendientes y la transacción
+    (o que todavía no llegó al índice) no se ve, y el médico sale de esa sede
+    aunque tenga esa cita;
+  - Railway serializaba promover y bajar con el alta de sedes. Aquí todavía no
+    hay «Agregar sede»: su spec tiene que resolver que una sede nueva sume como
+    médicos a los administradores que se estén promoviendo a la vez.
+
 ## Decisiones del humano después de la spec
 
 - **Sin tope de invitaciones por cuenta** (26 de diciembre de 2026), como
   Railway: el enfriamiento sigue siendo por persona. Riesgo aceptado: una
   cuenta puede mandar muchas invitaciones con un texto que ella escribe.
+- **El 422 por un correo de otra cuenta se queda, como en Railway**
+  (28 de diciembre de 2026; el humano no pidió cambiarlo). Riesgo aceptado:
+  una cuenta puede saber si un correo ya es de otra cuenta de WizyDoc.
 - **El registro libera al invitado sin contraseña**
   (`docs/spec/invitee-sign-up`), para que invitar un correo ajeno no lo
   bloquee. Va como parte 8, antes de platform.
